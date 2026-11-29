@@ -6,10 +6,12 @@
 //  Innhold: baser i hver ende, utposter, en landsby i midten, ruiner, sanddyner, fjell og en oase.
 // ===================================================================
 (function (root) {
-  const NX = 480, NY = 16, NZ = 480, X0 = -240, Z0 = -240;
+  let NX = 480, NY = 16, NZ = 480, X0 = -240, Z0 = -240;   // [NY] endres av setLayout (raffineriet er 1000 x 1000)
+  let LAYOUT = 'desert', BDZ = 0;                             // [NY] BDZ: basene flyttes så langt ut (nord/sør) på store kart
 
   const T = { CLAY: 1, CLAY2: 2, ROOF: 3, STEP: 4, BAG: 5, HESCO: 6, ROCK: 7, DUNE: 8, TRUNK: 9, LEAF: 10,
-    TENT_R: 11, TENT_G: 12, METAL: 13, BOX_B: 14, BOX_O: 15, WOOD: 16, CLOTH: 17, RUIN: 18, RED: 19, GREEN: 20 };
+    TENT_R: 11, TENT_G: 12, METAL: 13, BOX_B: 14, BOX_O: 15, WOOD: 16, CLOTH: 17, RUIN: 18, RED: 19, GREEN: 20,
+    CONC: 21, STEEL: 22, TANKW: 23, PIPE: 24, GRATE: 25, HULL: 26, BARREL: 27, DECK: 28, WHITE: 29 };   // [NY] raffineriet
   // hp 0 = kan ikke ødelegges. step = kan gå rett opp på den.
   const INFO = {
     1: { color: 0xd9b38c, hp: 4 },               // leirvegg
@@ -31,7 +33,16 @@
     17: { color: 0xe0d6bc, hp: 1 },              // tøy (markisene)
     18: { color: 0xb09070, hp: 3 },              // ruin
     19: { color: 0xc0282a, hp: 2 },              // rødt flagg (kaninene)
-    20: { color: 0x4f7a2a, hp: 2 }               // grønt flagg (flygeekornene)
+    20: { color: 0x4f7a2a, hp: 2 },              // grønt flagg (flygeekornene)
+    21: { color: 0xb8b4aa, hp: 8 },              // [NY] betong (raffineriet)
+    22: { color: 0x6a7078, hp: 0 },              // [NY] stålbjelker (kan ikke ødelegges)
+    23: { color: 0xd8d8d0, hp: 0 },              // [NY] tankvegg / tårn / kule (skjult, tegnes rund)
+    24: { color: 0x8a8f96, hp: 0 },              // [NY] rør (skjult, tegnes rundt)
+    25: { color: 0x5a5e64, hp: 0, step: true },  // [NY] gangbru / rist
+    26: { color: 0x7a2a22, hp: 0 },              // [NY] skipsskrog (tankskipet)
+    27: { color: 0xc03a28, hp: 1 },              // [NY] oljefat
+    28: { color: 0x5c6066, hp: 0 },              // [NY] skipsdekk
+    29: { color: 0xe8e6e0, hp: 6 }               // [NY] hvit bygning (kontroll, lager)
   };
   function idx(x, y, z) { return (y * NZ + (z - Z0)) * NX + (x - X0); }
 
@@ -41,20 +52,25 @@
   const HELIPAD = { x: -48, z: 215, r: 7 };                           // [NY] helikopterplass
   const RADIO = { x: 40, y: 12, z: 215 };                             // [NY] radioen på toppen av radiotårnet (kaninene; speilet for flygeekornene)
   const OASES = [{ x: -152, z: 10, r: 15 }, { x: 151, z: -11, r: 15 }];   // vann (tegnes av klienten), én på hver side
-  const BOUND = 236;                                                  // usynlig kant rundt kartet
+  let BOUND = 236;                                                    // usynlig kant rundt kartet
+  const CQ = [];                                                      // [NY] erobringspunkter (raffineriet): { id, x, z, r, name }
+  const PROPS = [];                                                   // [NY] runde ting klienten tegner (tanker, tårn, rør, pumper, veier ...)
+  let SEA_X = 1e9;                                                    // [NY] havet øst for denne x (raffineriet)
   const MESSY = true;   // [NY] rotete landsby: husene forskjøvet, skader, skur og rot i gatene. false = som før
   const HILLS = true;   // [NY] ekte myke bakker i stedet for trappete sanddyner (bakken får høyde). false = som før
   let hillList = [];    // [NY] bakker samlet av build(): [x, z, radius, høyde]
 
   function build() {
     const g = new Uint8Array(NX * NY * NZ);
-    let MIR = false, flag = T.RED, tent = T.TENT_R;
+    let MIR = false, flag = T.RED, tent = T.TENT_R, DZ = 0;   // [NY] DZ: flytt basen ut (store kart)
     function set(x, y, z, t) {
+      z += DZ;
       if (MIR) { x = -1 - x; z = -1 - z; }
       if (x < X0 || x >= X0 + NX || z < Z0 || z >= Z0 + NZ || y < 0 || y >= NY) return;
       g[idx(x, y, z)] = t;
     }
     function get(x, y, z) {
+      z += DZ;
       if (MIR) { x = -1 - x; z = -1 - z; }
       if (x < X0 || x >= X0 + NX || z < Z0 || z >= Z0 + NZ || y < 0 || y >= NY) return 0;
       return g[idx(x, y, z)];
@@ -197,7 +213,8 @@
     }
 
     // ---------- Halvdelen til kaninene (nord). Flygeekornene får den samme, speilet. ----------
-    function half() {
+    function half() { halfBase(); halfDesert(); }
+    function halfBase() {
       seed = 7;
       // --- Hovedbasen: HESCO-mur rundt, åpninger mot sør og sidene, telt, flagg, utsiktstårn ---
       const B = { x0: -34, x1: 34, z0: 200, z1: 232 };
@@ -219,6 +236,8 @@
       box(41, 41, 0, 10, 211, 211, 0);                                         // fri plass under toppen av trappa
       nest(-12, 196, 'N'); nest(12, 196, 'N');                                                  // reir foran porten
       container(-20, 190, T.BOX_B, true); container(14, 188, T.BOX_O, false);
+    }
+    function halfDesert() {
       // --- Utposter halvveis: små gårder med mur, et hus og sandsekker ---
       [[-110, 150], [110, 140], [0, 120]].forEach(([x, z], i) => {
         yardWall(x - 12, z - 10, x + 12, z + 10, i === 2 ? 'S' : 'W');
@@ -275,6 +294,15 @@
     }
 
     hillList = [];
+    if (LAYOUT === 'refinery') {                                   // [NY] raffineriet: samme baser (flyttet ut), nytt innhold i midten
+      CQ.length = 0; PROPS.length = 0;
+      DZ = BDZ; MIR = false; flag = T.RED; tent = T.TENT_R; halfBase();
+      MIR = true; flag = T.GREEN; tent = T.TENT_G; halfBase();
+      DZ = 0; MIR = false;
+      const RG = typeof RefineryGen !== 'undefined' ? RefineryGen : require('./refinerygen.js');
+      RG({ set, get, box, rnd, ri, house, nest, container, palm, ruin, damage, shed, clutter, freeArea, rock, setSeed: v => { seed = v; } }, { T, CQ, PROPS, hills: hillList, NX, NY, NZ, X0, Z0, BOUND, BDZ, SEA_X });
+      return g;
+    }
     MIR = false; flag = T.RED; tent = T.TENT_R; half();
     MIR = true; flag = T.GREEN; tent = T.TENT_G; half();
     MIR = false;
@@ -284,13 +312,14 @@
   // ---------- [NY] BAKKEHØYDE (myke bakker). Lages av build()-rutenettet, likt på server og klient. ----------
   // Rutenett hver 2. meter. Bakkene flates ut mot hus, murer, fjell og andre klosser, og er flate i basene,
   // på rullebanen, helikopterplassen og oasene. terrain(g).h(x, z) gir høyden i meter.
-  const TS = 2, TN = NX / TS + 1;                                    // 241 x 241 punkter
+  const TS = 2;                                    // 241 x 241 punkter
   let terrCache = null, terrFor = null;
   function terrain(g) {
     if (terrFor === g && terrCache) return terrCache;   // [NY] lages bare én gang per rutenett
     terrFor = g; terrCache = terrain2(g); return terrCache;
   }
   function terrain2(g) {
+    const TN = NX / TS + 1;                                         // [NY] følger kartstørrelsen
     const H = new Float32Array(TN * TN);
     if (!HILLS) return { H, TS, TN, h: () => 0, list: [] };
     const occ = new Uint8Array(TN * TN);                            // punkter med en kloss (ikke dyne) på bakkenivå
@@ -313,9 +342,9 @@
       if (i < TN - 1) d = Math.min(d, dist[k + TN] + D1); if (j < TN - 1) d = Math.min(d, dist[k + 1] + D1);
       if (i < TN - 1 && j < TN - 1) d = Math.min(d, dist[k + TN + 1] + D2); if (i < TN - 1 && j > 0) d = Math.min(d, dist[k + TN - 1] + D2); dist[k] = d; }
     const ss = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-    const flatZones = [];
+    const flatZones = [], roadSegs = PROPS.filter(p => p.k === 'road');
     [1, -1].forEach(s => {
-      flatZones.push([s * 0, s * 214, 64, 30]);                                          // basen (+ porter)
+      flatZones.push([s * 0, s * (214 + BDZ), 64, 30]);                                          // basen (+ porter)
       flatZones.push([s * (RUNWAY.x0 + RUNWAY.x1) / 2, s * (RUNWAY.z0 + RUNWAY.z1) / 2, (RUNWAY.x1 - RUNWAY.x0) / 2 + 10, (RUNWAY.z1 - RUNWAY.z0) / 2 + 10]);
       flatZones.push([s * HELIPAD.x, s * HELIPAD.z, HELIPAD.r + 10, HELIPAD.r + 10]);
     });
@@ -328,6 +357,10 @@
       let keep = ss(4, 24, dist[i * TN + j]);                                         // flat ved klosser
       for (const [cx, cz, ax, az] of flatZones) { const q = Math.max(Math.abs(x - cx) / ax, Math.abs(z - cz) / az); keep = Math.min(keep, ss(1, 1.35, q)); }
       keep = Math.min(keep, ss(0, 10, BOUND - Math.max(Math.abs(x), Math.abs(z))) + 0);
+      if (LAYOUT === 'refinery') {                                 // [NY] raffineriet: flate veier, slak kyst ned mot havet
+        keep = Math.min(keep, 1 - ss(SEA_X - 45, SEA_X - 12, x));
+        for (const r of roadSegs) { const ax = r.x1 - r.x0, az = r.z1 - r.z0, L2 = ax * ax + az * az || 1, t = Math.max(0, Math.min(1, ((x - r.x0) * ax + (z - r.z0) * az) / L2)), d = Math.hypot(x - r.x0 - ax * t, z - r.z0 - az * t); keep = Math.min(keep, ss(r.w / 2 + 1, r.w / 2 + 14, d)); }
+      }
       H[i * TN + j] = h * keep;
     }
     const MAXD = 0.62 * TS;                                            // maks ca. 32 grader: skrap toppen av for bratte bakker
@@ -344,7 +377,23 @@
     return { H, TS, TN, TNX: TN, TNZ: TN, X0, Z0, h, list: hillList.slice() };
   }
 
-  const api = { NX, NY, NZ, X0, Z0, T, INFO, idx, build, SPAWNS, OASES, BOUND, RADIO, RUNWAY, HELIPAD, HILLS, terrain };
+  const api = { NX, NY, NZ, X0, Z0, T, INFO, idx, build, SPAWNS, OASES, BOUND, RADIO, RUNWAY, HELIPAD, HILLS, terrain, CQ, PROPS, LAYOUT, BDZ, SEA_X, HIDE_T: [] };
+  // [NY] BYTT UTSEENDE: 'desert' (480 x 480, landsbyen) eller 'refinery' (1000 x 1000, oljeraffineriet med erobring)
+  const BASE0 = { SP: Object.assign({}, SPAWNS.bunny), RW: Object.assign({}, RUNWAY), HP: Object.assign({}, HELIPAD), RD: Object.assign({}, RADIO), OA: OASES.map(o => Object.assign({}, o)) };
+  function setLayout(name) {
+    LAYOUT = name === 'refinery' ? 'refinery' : 'desert';
+    if (LAYOUT === 'refinery') { NX = NZ = 1000; X0 = Z0 = -500; NY = 28; BOUND = 494; BDZ = 226; SEA_X = 410; }
+    else { NX = NZ = 480; X0 = Z0 = -240; NY = 16; BOUND = 236; BDZ = 0; SEA_X = 1e9; }
+    Object.assign(SPAWNS.bunny, BASE0.SP, { z0: BASE0.SP.z0 + BDZ, z1: BASE0.SP.z1 + BDZ });
+    Object.assign(RUNWAY, BASE0.RW, { z0: BASE0.RW.z0 + BDZ, z1: BASE0.RW.z1 + BDZ });
+    HELIPAD.z = BASE0.HP.z + BDZ; RADIO.z = BASE0.RD.z + BDZ;
+    OASES.length = 0; if (LAYOUT === 'desert') BASE0.OA.forEach(o => OASES.push(Object.assign({}, o)));
+    if (LAYOUT === 'desert') { CQ.length = 0; PROPS.length = 0; }
+    Object.assign(api, { NX, NY, NZ, X0, Z0, BOUND, LAYOUT, BDZ, SEA_X });
+    if (LAYOUT === 'refinery') { api.CHUNK = 50; api.SPARSE = true; api.HIDE_T = [T.TANKW, T.PIPE]; } else { delete api.CHUNK; delete api.SPARSE; api.HIDE_T = []; }
+    terrCache = null; terrFor = null;
+  }
+  api.setLayout = setLayout;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DesertMap = api;
 })(this);

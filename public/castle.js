@@ -70,6 +70,7 @@ function makeVoxelWorld(LIB, group) {
         hard(P[LIB.idx(x, y, z + 1)]) && hard(P[LIB.idx(x, y, z - 1)])) hidden[i] = 1;
   }
   if (LIB.HILLS && LIB.GROUND_T) { const gt = new Set(LIB.GROUND_T); for (let i = 0; i < P.length; i++) if (gt.has(P[i])) hidden[i] = 1; }   // [NY] bakke-klossene dekkes av den myke flaten (maphills.js)
+  if (LIB.HIDE_T && LIB.HIDE_T.length) { const ht = new Set(LIB.HIDE_T); for (let i = 0; i < P.length; i++) if (ht.has(P[i])) hidden[i] = 1; }   // [NY] raffineriet: tanker og rør tegnes som runde former i stedet (refineryprops.js)
   const counts = {};
   for (let i = 0; i < P.length; i++) { const t = P[i]; if (t && !hidden[i]) { const k = W.keyOf(t, i); counts[k] = (counts[k] || 0) + 1; } }
   const typeMat = {};
@@ -305,6 +306,7 @@ socket.on('built', d => { const W = voxWorld(); W.addBuilt(d.i); if (typeof onBl
 function worldFor(name) { return name === 'castle' ? castleWorld : name === 'farm' ? farmWorld : name === 'sea' ? seaWorld : name === 'medieval' ? medWorld : name === 'west' ? westWorld : name === 'dragon' ? dragonWorld : name === 'desert' ? desertWorld : name === 'pirate' ? pirateWorld : null; }
 socket.on('map', d => { const W = worldFor(d.name); if (W) W.reset(); });
 socket.on('welcome', d => {
+  if (d.desertLayout && typeof desertSetLayout === 'function') desertSetLayout(d.desertLayout);   // [NY] riktig utseende på ørkenen FØR ødelagte klosser legges på
   const W = worldFor(d.map);
   if (W) { W.reset(); if (d.blocksGone) { const keep = currentMap; currentMap = d.map; removeCells(d.blocksGone, true); currentMap = keep; }
     if (d.blocksBuilt) d.blocksBuilt.forEach(i => W.addBuilt(i)); }   // [NY] klosser andre har bygd

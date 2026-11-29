@@ -8,25 +8,28 @@ const desertGroup = new THREE.Group();
 desertGroup.visible = false;
 scene.add(desertGroup);
 const desertColliders = [];
-desertWorld = makeVoxelWorld(DESERT, desertGroup);
+const desertVox = new THREE.Group(), desertScene = new THREE.Group();   // [NY] klossene og omgivelsene i egne grupper (byttes når kartet får nytt utseende)
+desertGroup.add(desertVox); desertGroup.add(desertScene);
+desertWorld = makeVoxelWorld(DESERT, desertVox);
 function desertOn() { return typeof currentMap !== 'undefined' && currentMap === 'desert' && !underNow(); }
 
 function dBox(w, h, d, x, y, z, color, opts) {
   opts = opts || {};
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.95 }, opts.mat || {})));
   m.position.set(x, y, z); m.receiveShadow = !opts.noShadow; m.castShadow = false; m.raycast = () => {};
-  (opts.parent || desertGroup).add(m);
+  (opts.parent || desertScene).add(m);
   return m;
 }
 const desertTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; };
 
 // ---------- Sand, oaser, kanter og fjell i horisonten ----------
-(function scenery() {
+function desertScenery() {
+  const desertGroup = desertScene, REF = DESERT.LAYOUT === 'refinery';   // [NY] alt under her havner i desertScene
   const sand = desertTex(64, 64, x => {
     x.fillStyle = '#e2c48e'; x.fillRect(0, 0, 64, 64);
     for (let i = 0; i < 320; i++) { x.fillStyle = ['#d6b47c', '#ecd2a0', '#d0ac72', '#e8cc96'][i % 4]; x.fillRect(Math.random() * 64, Math.random() * 64, 2, 2); }
   });
-  sand.wrapS = sand.wrapT = THREE.RepeatWrapping; sand.repeat.set(120, 120);
+  sand.wrapS = sand.wrapT = THREE.RepeatWrapping; sand.repeat.set(120 * DESERT.NX / 480, 120 * DESERT.NZ / 480);
   const g = new THREE.Mesh(new THREE.BoxGeometry(DESERT.NX, 0.2, DESERT.NZ), new THREE.MeshStandardMaterial({ map: sand, color: 0xc8b490, roughness: 1 }));   // litt dempet (ellers blendende)
   g.position.y = -0.1; g.receiveShadow = true; desertGroup.add(g);   // (treffes av skudd – det er bakken)
   if (DESERT.HILLS) { g.visible = false; g.raycast = () => {}; }   // [NY] deserthills.js lager bakken med bakker i stedet
@@ -44,18 +47,25 @@ const desertTex = (w, h, draw) => { const c = document.createElement('canvas'); 
   const B = DESERT.BOUND;
   [[0, B + 0.5, 2 * B + 2, 1], [0, -B - 0.5, 2 * B + 2, 1], [B + 0.5, 0, 1, 2 * B + 2], [-B - 0.5, 0, 1, 2 * B + 2]].forEach(([x, z, w, d]) =>
     desertColliders.push({ minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: 60, minZ: z - d / 2, maxZ: z + d / 2 }));
+  // [NY] Raffineriet: havet i øst (x > SEA_X), langt ut i horisonten
+  if (REF) {
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(1400, 2400), new THREE.MeshStandardMaterial({ color: 0x2a7aa8, roughness: 0.25, metalness: 0.15, emissive: 0x06223a, polygonOffset: true, polygonOffsetFactor: -2 }));
+    sea.rotation.x = -Math.PI / 2; sea.position.set(DESERT.SEA_X + 700, 0.05, 0); sea.raycast = () => {}; sea.name = 'refinerySea'; desertGroup.add(sea);
+  }
   // Fjellrygger rundt hele kartet (langt borte, bare for utsikten)
+  const RING = REF ? DESERT.BOUND + 110 : 330;          // [NY] lenger ut på det store kartet
   for (let k = 0; k < 28; k++) {
-    const a = k / 28 * Math.PI * 2 + (k % 3) * 0.05, r = 330 + (k * 37 % 90), w = 60 + (k * 53 % 70), h = 18 + (k * 29 % 30);
+    const a = k / 28 * Math.PI * 2 + (k % 3) * 0.05, r = RING + (k * 37 % 90), w = (60 + (k * 53 % 70)) * (REF ? 1.6 : 1), h = 18 + (k * 29 % 30);
+    if (REF && Math.cos(a) > -0.15) continue;           // [NY] ingen fjell ute i havet (og ikke midt i utsikten mot havnen)
     const m = dBox(w, h, 40 + (k * 17 % 40), Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r, k % 2 ? 0xb08a62 : 0xa47e58, { noShadow: true });
     m.rotation.y = -a;
     dBox(w * 0.6, h * 0.35, 30, Math.cos(a) * r, h + h * 0.12, Math.sin(a) * r, 0xbc9670, { noShadow: true }).rotation.y = -a;
   }
-})();
+}
 
 // ---------- [NY] Rullebaner (F-16) og helikopterplasser ----------
-(function airfields() {
-  const R = DESERT.RUNWAY, H = DESERT.HELIPAD;
+function desertAirfields() {
+  const desertGroup = desertScene, R = DESERT.RUNWAY, H = DESERT.HELIPAD;
   const runTex = desertTex(64, 256, x => {
     x.fillStyle = '#3a3a3c'; x.fillRect(0, 0, 64, 256);
     x.fillStyle = '#e8e8e0'; for (let y = 8; y < 256; y += 32) x.fillRect(30, y, 4, 16);   // midtstriper
@@ -76,7 +86,7 @@ const desertTex = (w, h, draw) => { const c = document.createElement('canvas'); 
     pad.rotation.x = -Math.PI / 2; pad.position.set(s * H.x, 0.025, s * H.z); pad.receiveShadow = true; pad.raycast = () => {};
     desertGroup.add(pad);
   });
-})();
+}
 
 // ---------- Skilt på basene ----------
 function desertSign(text, color, x, y, z, ry) {
@@ -86,10 +96,32 @@ function desertSign(text, color, x, y, z, ry) {
   t.fillStyle = '#ffffff'; t.font = 'bold 36px Fredoka, sans-serif'; t.textAlign = 'center'; t.textBaseline = 'middle'; t.fillText(text, 128, 34);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
   m.position.set(x, y, z); m.rotation.y = ry; m.raycast = () => {};
-  desertGroup.add(m);
+  desertScene.add(m);
 }
-desertSign('KANIN-BASEN', '#a83a30', 0, 4.4, 199.4, Math.PI);
-desertSign('EKORN-BASEN', '#4a6a2a', -1, 4.4, -200.4, 0);
+// [NY] Bygg omgivelsene (sand, hav, fjell, rullebaner, skilt) – på nytt når kartet bytter utseende
+function desertBuildScene() {
+  desertScene.children.slice().forEach(o => { desertScene.remove(o); o.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material) { if (c.material.map) c.material.map.dispose(); c.material.dispose(); } }); });
+  desertColliders.length = 0;
+  desertScenery(); desertAirfields();
+  desertSign('KANIN-BASEN', '#a83a30', 0, 4.4, 199.4 + DESERT.BDZ, Math.PI);
+  desertSign('EKORN-BASEN', '#4a6a2a', -1, 4.4, -200.4 - DESERT.BDZ, 0);
+}
+desertBuildScene();
+
+// [NY] Bytt utseende: 'desert' (landsbyen) eller 'refinery' (Oljeraffineriet). Samme som serveren gjør.
+function desertSetLayout(l) {
+  if (!l || DESERT.LAYOUT === l || typeof DESERT.setLayout !== 'function') return;
+  DESERT.setLayout(l);
+  desertVox.children.slice().forEach(o => { desertVox.remove(o); o.traverse(c => { if (c.isInstancedMesh) { c.material.dispose(); if (c.dispose) c.dispose(); } }); });
+  desertWorld = makeVoxelWorld(DESERT, desertVox);
+  desertBuildScene();
+  if (typeof desertHillsRebuild === 'function') desertHillsRebuild();      // bakkene (deserthills.js)
+  if (typeof refineryPropsBuild === 'function') refineryPropsBuild();      // tanker, tårn, rør (refineryprops.js)
+  if (typeof gmPlace === 'function') gmPlace();                            // GMLRS-lastebilene og radioene (gmlrs.js)
+  if (typeof hillMapNow !== 'undefined') hillMapNow = null;                 // hillH() leser kartet på nytt (maphills.js)
+  if (typeof phMap !== 'undefined') phMap = '';                             // fysikken bygger bakken på nytt (physics.js)
+}
+socket.on('desertLayout', d => desertSetLayout(d && d.l));
 
 // ---------- Sandstøv som driver forbi (bare rundt deg) ----------
 const dustGeo = new THREE.BufferGeometry(), DUST_N = isTouch ? 120 : 260, dustPos = new Float32Array(DUST_N * 3);
@@ -114,6 +146,7 @@ function updateDesert(dt) {
   }
   desertWasOn = true;
   const px = camera.position.x, pz = camera.position.z;
+  if (DESERT.CHUNK && desertWorld.cull) desertWorld.cull(px, pz, 180 + Math.max(0, camera.position.y - 20) * 2);   // [NY] stort kart: bare klosser nær deg
   if (typeof gfxPlaceSun === 'function') gfxPlaceSun(px, pz, 40, 70, 25);   // [FIKS] skyggene står stille når du går (gfx.js)
   else { sun.position.set(px + 40, 70, pz + 25); sun.target.position.set(px, 0, pz); sun.target.updateMatrixWorld(); }
   const p = dustGeo.attributes.position.array;

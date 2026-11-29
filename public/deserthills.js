@@ -4,10 +4,16 @@
 //  desertH(x, z) for gåing/kjøretøy/effekter, og en enkel bakke-skygge (mørkere i daler, lysere på toppene).
 //  Slå av: HILLS = false i desertmap.js (da blir alt som før).
 // ===================================================================
-const DESERT_TERR = DesertMap.terrain(desertWorld.pristine);
+let DESERT_TERR = DesertMap.terrain(desertWorld.pristine);   // [NY] let: bygges på nytt når kartet bytter utseende (raffineriet)
 function desertH(x, z) { return typeof hillH === 'function' ? hillH(x, z) : (DESERT_TERR && DesertMap.HILLS && desertOn() ? DESERT_TERR.h(x, z) : 0); }   // [NY] alle baner med bakker (maphills.js)
 
-if (DesertMap.HILLS) (function hillGround() {
+let desertHillMesh = null;
+function desertHillsRebuild() {
+  DESERT_TERR = DesertMap.terrain(desertWorld.pristine);
+  if (desertHillMesh) { desertHillMesh.parent && desertHillMesh.parent.remove(desertHillMesh); desertHillMesh.geometry.dispose(); desertHillMesh.material.map && desertHillMesh.material.map.dispose(); desertHillMesh.material.dispose(); desertHillMesh = null; }
+  if (DesertMap.HILLS) hillGround();
+}
+function hillGround() {
   const { H, TS, TN } = DESERT_TERR, X0 = DesertMap.X0, Z0 = DesertMap.Z0;
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
   x.fillStyle = '#e2c48e'; x.fillRect(0, 0, 64, 64);
@@ -50,7 +56,9 @@ if (DesertMap.HILLS) (function hillGround() {
     }
   };
   desertGroup.add(mesh);   // (treffes av skudd – det er bakken)
-})();
+  desertHillMesh = mesh;
+}
+if (DesertMap.HILLS) hillGround();
 
 // ---------- [NY] FORBUDT OMRÅDE ⛔: advarsel når du er i fiendens base (serveren teller ned og dreper etter 5 s) ----------
 (function noGoUi() {

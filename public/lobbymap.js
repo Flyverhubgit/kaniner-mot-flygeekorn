@@ -22,9 +22,10 @@
     { map: 'desert', name: 'Ørkenkrigen ☀️', icon: '🏜️', color: 0xd8a84a, x: 39 },   // [NY] stort slagfelt, 16 mot 16 (alltid dag)
     { map: 'desertnight', name: 'Ørkenkrigen 🌙', icon: '🌙', color: 0x3a4f9a, x: 42 },
     { map: 'jungle', name: 'Jungelkrigen', icon: '🌴', color: 0x2f7a3a, x: 44 },   // [NY] svær jungel (Vietnam)   // [NY] samme ørken, alltid natt med lommelykter
-    { map: 'pirate', name: 'Piratbukta', icon: '🏴‍☠️', color: 0x2a8ab8, x: 45 }   // [NY] piratskip og øyer
+    { map: 'pirate', name: 'Piratbukta', icon: '🏴‍☠️', color: 0x2a8ab8, x: 45 },   // [NY] piratskip og øyer
+    { map: 'refinery', name: 'Oljeraffineriet', icon: '🏭', color: 0x8a8f96, x: 46 }   // [NY] Erobring på et svært raffineri (1000 x 1000 m)
   ].filter(p => !HIDDEN_MAPS.includes(p.map))
-   .map((p, i, all) => Object.assign(p, { x: -17 + i * (34 / Math.max(1, all.length - 1)), z: -12.5, w: 3.4, d: 3 }));   // [NY] portalene jevnt fordelt
+   .map((p, i, all) => Object.assign(p, { x: -17 + i * (34 / Math.max(1, all.length - 1)), z: -12.5, w: Math.min(3.4, 0.9 * 34 / Math.max(1, all.length - 1)), d: 3 }));   // [NY] smalere portaler når det er mange (ikke overlapp)   // [NY] portalene jevnt fordelt
   function portalAt(x, z) {
     return PORTALS.find(p => Math.abs(x - p.x) < p.w / 2 && Math.abs(z - p.z) < p.d / 2) || null;
   }

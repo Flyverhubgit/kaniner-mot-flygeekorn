@@ -136,6 +136,17 @@ let desertTerr = null;
 const TERR = {};                                                  // [NY] myke bakker per bane (terrainkit.js / desertmap.js)
 function terrOf(m) { if (m in TERR) return TERR[m]; const V = VOX[m]; TERR[m] = V && V.LIB && V.LIB.HILLS && typeof V.LIB.terrain === 'function' ? V.LIB.terrain(V.pristine) : null; return TERR[m]; }
 function terrH(x, z) { const T = terrOf(mapName); return T ? T.h(x, z) : 0; }
+// [NY] Ørkenens to utseender: 'desert' (landsbyen) og 'refinery' (Oljeraffineriet). Bygger alt på nytt ved bytte.
+function setDesertLayout(l) {
+  if (DM.LAYOUT !== l) {
+    DM.setLayout(l);
+    VOX.desert = makeVox(DM); resetVox('desert');
+    delete TERR.desert; desertTerr = DM.HILLS ? DM.terrain(VOX.desert.pristine) : null;
+    nav = null;
+  }
+  if (typeof GM_TRUCK !== 'undefined') GM_TRUCK.z = 214.5 + DM.BDZ;
+  io.emit('desertLayout', { l: DM.LAYOUT });
+}
 const VOX = { castle: makeVox(CM), farm: makeVox(FM), sea: makeVox(SM), medieval: makeVox(MM), west: makeVox(WM), dragon: makeVox(JM), desert: makeVox(DM), pirate: makeVox(PM), jungle: makeVox(JGM) };
 if (DM.HILLS) desertTerr = DM.terrain(VOX.desert.pristine);   // [NY] bakkene (lages én gang)
 function resetVox(name) {
@@ -1282,7 +1293,7 @@ io.on('connection', socket => {
     socket.emit('welcome', {
       id: socket.id, spawn: sp, players: others, score,
       foam: { on: foamOn, holes: foamHoles },
-      world: worldName, map: mapName, blocksGone: VOX[mapName] ? VOX[mapName].gone : undefined, blocksBuilt: VOX[mapName] ? VOX[mapName].built : undefined,
+      world: worldName, map: mapName, desertLayout: DM.LAYOUT, blocksGone: VOX[mapName] ? VOX[mapName].gone : undefined, blocksBuilt: VOX[mapName] ? VOX[mapName].built : undefined,
       timeLeft: mapName === 'lobby' ? 0 : Math.max(0, Math.ceil((roundEndsAt - Date.now()) / 1000)), intermission,
       lastResult                                       // [NY] forrige runde (skjermen i loungen)
     });
@@ -1444,7 +1455,7 @@ io.on('connection', socket => {
     const endless = worldName === 'underworld' || hordeMap() || mapName === 'dragon';   // [NY] uendelig i underverdenen og på kyllingfarmen
     if (!p || !p.alive || (!endless && p.nades <= 0) || !d || typeof d.id !== 'string' || d.id.length > 40) return;
     if (!Array.isArray(d.p) || !Array.isArray(d.v)) return;
-    const pos = d.p.map(v => num(v, -450, 450)), vel = d.v.map(v => num(v, -40, 40));   // [FIKS] dyphavet er 220 m bredt   // [FIKS] jungelen er 800 m
+    const pos = d.p.map(v => num(v, -520, 520)), vel = d.v.map(v => num(v, -40, 40));   // [FIKS] dyphavet er 220 m bredt   // [FIKS] jungelen er 800 m
     if (pos.includes(null) || vel.includes(null)) return;
     if (!endless) p.nades--;
     p.protectedUntil = 0;
@@ -1460,7 +1471,7 @@ io.on('connection', socket => {
     delete p.pending[d.id];                           // hver granat kan bare smelle én gang
     if (mapName === 'lobby') return;                  // [NY] loungen: ingen smell
     if (!Array.isArray(d.p)) return;
-    const pos = d.p.map(v => num(v, -450, 450));        // [FIKS] dyphavet er 220 m bredt   // [FIKS] jungelen er 800 m
+    const pos = d.p.map(v => num(v, -520, 520));        // [FIKS] dyphavet er 220 m bredt   // [FIKS] jungelen er 800 m
     if (pos.includes(null)) return;
     if (kind === 'holy') {                            // [NY] HALLELUJA
       io.emit('boom', { id: d.id, p: pos, big: 6, holy: true });
@@ -1762,7 +1773,7 @@ io.on('connection', socket => {
   socket.on('dvMove', d => {
     const p = players[socket.id], v = dvOf(p);
     if (!v || v.driver !== p.id || !d) return;
-    const air = DV[v.kind].air, B = air ? 640 : 240;   // [NY] 640: mer luft for jetflyet (var 480)
+    const air = DV[v.kind].air, B = air ? Math.max(640, DM.BOUND + 150) : DM.BOUND + 4;   // [NY] følger kartstørrelsen (raffineriet er 1000 m)   // [NY] 640: mer luft for jetflyet (var 480)
       // [NY] flyene kan fly litt utenfor kartet
     const x = num(d.x, -B, B), y = num(d.y, 0, air ? 260 : 16), z = num(d.z, -B, B), yaw = num(d.yaw, -1e6, 1e6), ty = num(d.ty, -1e6, 1e6), tp = num(d.tp, -1.6, 1.6);
     if ([x, y, z, yaw, ty, tp].includes(null)) return;
@@ -1949,7 +1960,7 @@ io.on('connection', socket => {
     if (GM_CARRY) { if (gmCarrier[p.team] !== p.id) return; }          // [NY] må bære radioen
     else if (Math.hypot(p.x - R.x, p.z - R.z) > 5 || p.y < 10) return;  // må stå ved radioen
     if (now < gmReady[p.team]) { socket.emit('gmlrsWait', { ms: gmReady[p.team] - now }); return; }
-    const x = num(d.x, -236, 236), z = num(d.z, -236, 236);
+    const x = num(d.x, -DM.BOUND, DM.BOUND), z = num(d.z, -DM.BOUND, DM.BOUND);
     if (x === null || z === null) return;
     gmReady[p.team] = now + GM.cooldownMs;
     if (GM_CARRY) gmDrop(p.team);                                       // radioen går tilbake til tårnet
@@ -1997,7 +2008,7 @@ io.on('connection', socket => {
     if (!Array.isArray(d.p) || !Array.isArray(d.v)) return;
     if (mapName === 'desert' && Date.now() - (p.lastRocket || 0) < 2500) return;   // [NY] ørkenen: RPG/bazooka må lades (2,5 sek)
     p.lastRocket = Date.now();
-    const pos = d.p.map(v => num(v, -450, 450)), vel = d.v.map(v => num(v, -40, 40));   // [FIKS] ørkenen er 480 m bred
+    const pos = d.p.map(v => num(v, -520, 520)), vel = d.v.map(v => num(v, -40, 40));   // [FIKS] ørkenen er 480 m bred
     if (pos.includes(null) || vel.includes(null)) return;
     p.rockets--;
     p.pending[d.id] = Date.now();
@@ -2010,7 +2021,7 @@ io.on('connection', socket => {
     if (!p || !d || !p.pending[d.id]) return;
     delete p.pending[d.id];
     if (!Array.isArray(d.p)) return;
-    const pos = d.p.map(v => num(v, -450, 450));         // [FIKS] ørkenen er 480 m bred   // [FIKS] jungelen er 800 m
+    const pos = d.p.map(v => num(v, -520, 520));         // [FIKS] ørkenen er 480 m bred   // [FIKS] jungelen er 800 m
     if (pos.includes(null)) return;
     io.emit('boom', { id: d.id, p: pos, big: 1.6 });
     blastOwner = p; blastCells(pos[0], pos[1], pos[2], ROCKET_BLOCKS); blastOwner = null;
@@ -2219,8 +2230,11 @@ const DESERT_DAY_NIGHT = true;
 let weatherForce = null;
 function startMap(name) {
   weatherForce = null;
-  if (DESERT_DAY_NIGHT && name === 'desertnight') { name = 'desert'; weatherForce = 'night'; }
+  let layout = 'desert';                                // [NY] Oljeraffineriet = ørkenen med et annet utseende (1000 x 1000)
+  if (name === 'refinery') { name = 'desert'; layout = 'refinery'; weatherForce = 'day'; }
+  else if (DESERT_DAY_NIGHT && name === 'desertnight') { name = 'desert'; weatherForce = 'night'; }
   else if (DESERT_DAY_NIGHT && name === 'desert') weatherForce = 'day';
+  if (name === 'desert') setDesertLayout(layout);
   questResetAll();                                     // [NY] ny bane: tellingen starter på 0
   score = { bunny: 0, squirrel: 0 };
   if (worldName !== 'main') { worldName = 'main'; io.emit('world', { name: 'main' }); }
@@ -2686,7 +2700,7 @@ function dvReset() {
   dvList = [];
   if (!DV_ON || mapName !== 'desert') return;
   TEAMS.forEach(team => DV_PARK.forEach((pk, i) => {
-    const sq = team === 'squirrel', x = sq ? -pk.x : pk.x, z = sq ? -pk.z : pk.z, yaw = (pk.yaw || 0) + (sq ? Math.PI : 0);
+    const sq = team === 'squirrel', pz = pk.z + DM.BDZ, x = sq ? -pk.x : pk.x, z = sq ? -pz : pz, yaw = (pk.yaw || 0) + (sq ? Math.PI : 0);
     dvList.push({ id: dvList.length, kind: pk.kind, team, home: { x, z, yaw }, x, y: 0, z, yaw, ty: DV[pk.kind].air ? 0 : yaw, tp: 0, hp: DV[pk.kind].hp, alive: true, driver: null, at: 0, shellAt: 0, respawnAt: 0, ammo: DV[pk.kind].ammo || 0, ammoAt: 0 });
   }));
 }
@@ -3651,7 +3665,7 @@ spawnFor = function (team) {
 };
 const startMapSnailOld = startMap;
 startMap = function (name) {
-  const real = name === 'desertnight' ? 'desert' : name;
+  const real = name === 'desertnight' || name === 'refinery' ? 'desert' : name;
   const changed = [];
   // forrige snegl blir vanlig igjen (og får vite hvor mange drap den fikk)
   Object.values(players).forEach(p => { if (p.team === 'snail') { io.emit('snailOff', { id: p.id, kills: p.kills, deaths: p.deaths }); p.team = p.homeTeam || 'bunny'; changed.push(p); } });
@@ -4483,7 +4497,7 @@ function inEnemyBase(team, x, y, z) {
   if (team !== 'bunny' && team !== 'squirrel') return false;
   if (y > 20) return false;
   const ex = team === 'bunny' ? -1 - x : x, ez = team === 'bunny' ? -1 - z : z;   // over i kaninenes koordinater (fiendens base er speilet)
-  if (ex > -38 && ex < 46 && ez > 196 && ez < 237) return true;                    // basen + radiotårnet + rett utenfor porten
+  if (ex > -38 && ex < 46 && ez > 196 + DM.BDZ && ez < 237 + DM.BDZ) return true;  // basen + radiotårnet + rett utenfor porten
   const R = DM.RUNWAY, H = DM.HELIPAD;
   if (ex > R.x0 - 4 && ex < R.x1 + 4 && ez > R.z0 - 4 && ez < R.z1 + 4) return true;
   return Math.hypot(ex - H.x, ez - H.z) < H.r + 5;

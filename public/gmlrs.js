@@ -35,7 +35,7 @@ function buildGmTruck(team) {
 }
 const gmTrucks = {};
 ['bunny', 'squirrel'].forEach(team => {
-  const t = buildGmTruck(team), [x, z] = gmSideC(team, 29.5, 214.5);
+  const t = buildGmTruck(team), [x, z] = gmSideC(team, 29.5, 214.5 + (DesertMap.BDZ || 0));
   t.position.set(x, 0, z); t.rotation.y = team === 'squirrel' ? Math.PI : 0;
   t.userData.pod.rotation.x = 0.0;
   desertGroup.add(t); gmTrucks[team] = t;
@@ -51,6 +51,13 @@ const gmRadios = {};
   g.traverse(o => { o.raycast = () => {}; });
   desertGroup.add(g); gmRadios[team] = g;
 });
+// [NY] Flytt lastebilene og radioene når ørkenen bytter utseende (basene ligger lenger ut på raffineriet)
+function gmPlace() {
+  ['bunny', 'squirrel'].forEach(team => {
+    const [x, z] = gmSideC(team, 29.5, 214.5 + (DesertMap.BDZ || 0)); gmTrucks[team].position.set(x, 0, z);
+    const p = gmRadioPos(team); gmRadios[team].position.set(p.x - 1.2, p.y, p.z);
+  });
+}
 
 // ---------- Sikte-ringen (bare for deg) og varsel-ringen (alle ser den) ----------
 function gmRing(color, op) {
@@ -118,7 +125,7 @@ function gmAimUpdate() {                              // hvor peker du på bakke
   let t = hit ? hit.dist : 420;
   if (dir.y < -0.001) t = Math.min(t, -o.y / dir.y);   // bakken (y = 0)
   gmAimPt.copy(o).addScaledVector(dir, t);
-  gmAimPt.x = Math.max(-236, Math.min(236, gmAimPt.x)); gmAimPt.z = Math.max(-236, Math.min(236, gmAimPt.z));
+  const GB = DesertMap.BOUND || 236; gmAimPt.x = Math.max(-GB, Math.min(GB, gmAimPt.x)); gmAimPt.z = Math.max(-GB, Math.min(GB, gmAimPt.z));   // [NY] følger kartstørrelsen
 }
 function gmlrsShoot() {                               // kalles først i shoot()
   if (!gmAim) return false;
