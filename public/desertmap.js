@@ -11,7 +11,7 @@
 
   const T = { CLAY: 1, CLAY2: 2, ROOF: 3, STEP: 4, BAG: 5, HESCO: 6, ROCK: 7, DUNE: 8, TRUNK: 9, LEAF: 10,
     TENT_R: 11, TENT_G: 12, METAL: 13, BOX_B: 14, BOX_O: 15, WOOD: 16, CLOTH: 17, RUIN: 18, RED: 19, GREEN: 20,
-    CONC: 21, STEEL: 22, TANKW: 23, PIPE: 24, GRATE: 25, HULL: 26, BARREL: 27, DECK: 28, WHITE: 29 };   // [NY] raffineriet
+    CONC: 21, STEEL: 22, TANKW: 23, PIPE: 24, GRATE: 25, HULL: 26, BARREL: 27, DECK: 28, WHITE: 29, WRECK: 30 };   // [NY] raffineriet
   // hp 0 = kan ikke ødelegges. step = kan gå rett opp på den.
   const INFO = {
     1: { color: 0xd9b38c, hp: 4 },               // leirvegg
@@ -42,7 +42,8 @@
     26: { color: 0x7a2a22, hp: 0 },              // [NY] skipsskrog (tankskipet)
     27: { color: 0xc03a28, hp: 1 },              // [NY] oljefat
     28: { color: 0x5c6066, hp: 0 },              // [NY] skipsdekk
-    29: { color: 0xe8e6e0, hp: 6 }               // [NY] hvit bygning (kontroll, lager)
+    29: { color: 0xe8e6e0, hp: 6 },              // [NY] hvit bygning (kontroll, lager)
+    30: { color: 0x2e2a27, hp: 8 }               // [NY] utbrent bilvrak (raffineriet)
   };
   function idx(x, y, z) { return (y * NZ + (z - Z0)) * NX + (x - X0); }
 

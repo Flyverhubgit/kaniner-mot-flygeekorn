@@ -26,8 +26,10 @@
     }
     function pipeX(x0, x1, y, z, r) { box(x0, x1, y, y, z, z, T.PIPE); PROPS.push({ k: 'pipe', x0, z0: z + 0.5, x1: x1 + 1, z1: z + 0.5, y: y + 0.5, r: r || 0.45 }); }
     function pipeZ(z0, z1, y, x, r) { box(x, x, y, y, z0, z1, T.PIPE); PROPS.push({ k: 'pipe', x0: x + 0.5, z0, x1: x + 0.5, z1: z1 + 1, y: y + 0.5, r: r || 0.45 }); }
-    function tank(cx, cz, r, h, c) { cyl(cx, cz, r, 0, h - 1, T.TANKW, true); PROPS.push({ k: 'tank', x: cx, z: cz, r, h, c: c || 0xe4e2da }); }
-    function tower(cx, cz, r, h) { cyl(cx, cz, r, 0, h - 1, T.TANKW); PROPS.push({ k: 'tower', x: cx, z: cz, r, h }); }
+    function tank(cx, cz, r, h, c, y0, burn) {                    // [NY] y0: tank oppå bein (vanntårn), burn: brenner på toppen
+      y0 = y0 || 0; cyl(cx, cz, r, y0, y0 + h - 1, T.TANKW, true); PROPS.push({ k: 'tank', x: cx, z: cz, r, h, y0, burn: !!burn, c: c || 0xe4e2da });
+    }
+    function tower(cx, cz, r, h, burn) { cyl(cx, cz, r, 0, h - 1, T.TANKW); PROPS.push({ k: 'tower', x: cx, z: cz, r, h, burn: !!burn }); }
     function sphere(cx, cz, r) {                                  // gasskule på bein
       const cy = r + 3; ball(cx, cy, cz, r, T.TANKW); PROPS.push({ k: 'sphere', x: cx, y: cy, z: cz, r });
       [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => box(Math.round(cx + a * r * 0.6), Math.round(cx + a * r * 0.6), 0, cy, Math.round(cz + b * r * 0.6), Math.round(cz + b * r * 0.6), T.STEEL));
@@ -135,6 +137,88 @@
     tank(352, 90, 6, 9, 0xc8c4b8); tank(352, -92, 6, 9, 0xc8c4b8);
     [[372, 116], [372, -118], [300, 110], [300, -112]].forEach(([x, z]) => palm(x, z, 7));
     nest(330, 0, 'W');
+
+    // ---------- [NY] MER LIV: veier, containere, vrak, brann, kraner, rørbroer, vanntårn og siloer ----------
+    const both = (x, z, fn) => { const [ax, az, bx, bz] = P(x, z); fn(ax, az, 1); fn(bx, bz, -1); };   // likt for begge lag (s = 1 / -1)
+    const roadM = (x0, z0, x1, z1, w) => { road(x0, z0, x1, z1, w); road(-x0, -z0, -x1, -z1, w); };
+    road(-125, -100, 125, -100, 8); road(125, -100, 125, 100, 8); road(125, 100, -125, 100, 8); road(-125, 100, -125, -100, 8);   // ringvei rundt raffineriet
+    road(370, -320, 370, 320, 9);                                 // kystveien langs havna
+    roadM(-330, 0, -330, 200, 8); roadM(160, -238, 370, -238, 8); roadM(0, 330, -230, 330, 8); roadM(125, 100, 330, 60, 8);
+
+    // brennende gasstårn i raffineriet (svart og rustent, flammer og røyk på toppen) + rot rundt
+    tower(100, -30, 3.4, 18, true);
+    for (let k = 0; k < 10; k++) { const a = k * 0.7, x = Math.floor(100 + Math.cos(a) * 7), z = Math.floor(-30 + Math.sin(a) * 7); if (!get(x, 0, z)) set(x, 0, z, k % 2 ? T.WRECK : T.RUIN); }
+    tank(-195, 262, 11, 13, 0x3a3430, 0, true);                   // én av tankene i tankanlegget brenner (erstatter den hvite)
+    PROPS.splice(PROPS.findIndex(p => p.k === 'tank' && p.x === -195 && p.z === 262 && !p.burn), 1);
+    // oljebranner på bakken (svart flekk, flammer, røyksøyle)
+    [[-380, 30, 6], [-150, 180, 5], [-60, 130, 4], [250, 140, 5], [60, -150, 4]].forEach(([x, z, r]) => both(x, z, (px, pz) => PROPS.push({ k: 'fire', x: px + 0.5, z: pz + 0.5, r })));
+
+    // kraner: byggekran i raffineriet og ved jernbanen (høy mast + arm), portalkran over sporene
+    function towerCrane(x, z, dir) {
+      for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) box(x + a, x + a, 0, 23, z + b, z + b, T.STEEL);
+      for (let y = 3; y < 23; y += 4) box(x - 1, x + 2, y, y, z - 1, z + 2, T.GRATE);   // ringer rundt masten
+      box(x - 1, x + 2, 23, 23, z - 1, z + 2, T.STEEL);
+      if (dir === 'x') { box(x - 10, x + 30, 24, 24, z, z + 1, T.STEEL); box(x - 10, x - 7, 21, 23, z, z + 1, T.CONC); box(x + 18, x + 18, 14, 23, z, z, T.STEEL); }
+      else { box(x, x + 1, 24, 24, z - 10, z + 30, T.STEEL); box(x, x + 1, 21, 23, z - 10, z - 7, T.CONC); box(x, x, 14, 23, z + 18, z + 18, T.STEEL); }
+      box(x - 1, x + 2, 25, 26, z - 1, z + 2, T.WHITE);              // førerhuset
+    }
+    towerCrane(34, -60, 'x'); towerCrane(-36, 60, 'z'); towerCrane(140, -292, 'x'); towerCrane(-141, 291, 'x');
+    for (const x of [228, 244]) { box(x, x, 0, 12, -264, -264, T.STEEL); box(x, x, 0, 12, -204, -204, T.STEEL); box(x, x, 13, 13, -264, -204, T.STEEL); }   // portalkran over sporene
+    box(228, 244, 14, 14, -236, -232, T.STEEL);
+
+    // rørbroer over veiene (gangbru på toppen, trapp i begge ender – fin for snikskyttere)
+    function pipeBridgeX(xa, xb, z) {                             // bru langs x over en nord-sør-vei
+      for (const x of [xa, xa + 10, xb - 10, xb]) for (const dz of [0, 3]) box(x, x, 0, 7, z + dz, z + dz, T.STEEL);
+      box(xa, xb, 8, 8, z, z + 3, T.GRATE); pipeX(xa, xb, 9, z + 1, 0.5); pipeX(xa, xb, 9, z + 3, 0.5);
+      for (let k = 0; k <= 7; k++) { box(xa - 8 + k, xa - 8 + k, k + 1, k + 1, z, z + 1, T.GRATE); box(xb + 8 - k, xb + 8 - k, k + 1, k + 1, z, z + 1, T.GRATE); }
+    }
+    function pipeBridgeZ(za, zb, x) {
+      for (const z of [za, za + 10, zb - 10, zb]) for (const dx of [0, 3]) box(x + dx, x + dx, 0, 7, z, z, T.STEEL);
+      box(x, x + 3, 8, 8, za, zb, T.GRATE); pipeZ(za, zb, 9, x + 1, 0.5); pipeZ(za, zb, 9, x + 3, 0.5);
+      for (let k = 0; k <= 7; k++) { box(x, x + 1, k + 1, k + 1, za - 8 + k, za - 8 + k, T.GRATE); box(x, x + 1, k + 1, k + 1, zb + 8 - k, zb + 8 - k, T.GRATE); }
+    }
+    pipeBridgeX(-22, 22, 160); pipeBridgeX(-23, 21, -164); pipeBridgeZ(-22, 22, 220); pipeBridgeZ(-23, 21, -224);
+
+    // vanntårn (høyt utsiktspunkt, trapp opp) og siloer (trapp opp, bru mellom toppene)
+    function waterTowerR(x, z) {
+      for (const [a, b] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) box(x + a, x + a, 0, 15, z + b, z + b, T.STEEL);
+      box(x - 4, x + 4, 16, 16, z - 4, z + 4, T.GRATE);
+      tank(x + 0.5, z + 0.5, 3.6, 6, 0x9aa4aa, 17);
+      for (let k = 0; k <= 15; k++) box(x + 20 - k, x + 20 - k, k + 1, k + 1, z - 1, z, T.GRATE);   // trapp opp til plattformen
+    }
+    both(-60, 175, (x, z) => waterTowerR(x, z)); both(262, 118, (x, z) => waterTowerR(x, z));
+    function silos(x, z) {
+      for (let i = 0; i < 3; i++) tank(x + i * 10 + 0.5, z + 0.5, 4, 20, 0xc4c0b6);
+      box(x + 3, x + 18, 19, 19, z, z + 1, T.GRATE);                 // bru mellom toppene
+      for (let k = 0; k <= 18; k++) box(x - 24 + k, x - 24 + k, k + 1, k + 1, z + 6, z + 7, T.GRATE);   // lang trapp opp
+      box(x - 6, x + 1, 19, 19, z, z + 7, T.GRATE);
+    }
+    both(-250, -125, (x, z) => silos(x, z));
+
+    // utbrente bilvrak langs veiene (lastebiler og tankbiler, god dekning)
+    function wreck(x, z, along, tanker) {
+      if (!freeArea(x - 2, x + 2, z - 2, z + 2, 1, 3)) return;
+      const L = along ? (a, y0, y1, b0, b1) => box(x + a[0], x + a[1], y0, y1, z + b0, z + b1, T.WRECK) : (a, y0, y1, b0, b1) => box(x + b0, x + b1, y0, y1, z + a[0], z + a[1], T.WRECK);
+      L([-5, 5], 0, 0, -1, 1);                                     // understell
+      L([3, 5], 1, 2, -1, 1);                                      // førerhus (utbrent)
+      if (tanker) { if (along) hcyl(x - 1, 2.6, z + 0.5, 1.4, 8, 'x', 0x34302c); else hcyl(x + 0.5, 2.6, z - 1, 1.4, 8, 'z', 0x34302c); }
+      else { L([-5, 1], 1, 1, -1, -1); L([-5, 1], 1, 1, 1, 1); }  // lasteplan med kanter
+    }
+    [[7, 120, 0], [-8, 280, 0], [60, 7, 1], [230, -8, 1], [-200, 9, 1], [-123, 40, 0], [370 - 8, 160, 0], [-80, 330 + 6, 1], [128, -50, 0], [-335, 120, 0]].forEach(([x, z, al], i) =>
+      both(x, z, (px, pz) => wreck(px, pz, !!al, i % 3 === 1)));
+
+    // containere: små opplag ved veiene (noen stablet), og flere spredt
+    const onRoad = (x, z) => PROPS.some(r => { if (r.k !== 'road') return false; const dx = r.x1 - r.x0, dz = r.z1 - r.z0, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - r.x0) * dx + (z - r.z0) * dz) / L2));
+      return Math.hypot(x - r.x0 - dx * t, z - r.z0 - dz * t) < r.w / 2 + 5; });
+    function cont(x, z, al) {
+      if (onRoad(x + 2, z + 2)) return;
+      if (!freeArea(x - 1, x + (al ? 6 : 3), z - 1, z + (al ? 3 : 6), 1, 5)) return;
+      const t = rnd() < 0.5 ? T.BOX_B : T.BOX_O; container(x, z, t, al);
+      if (rnd() < 0.35) { if (al) box(x, x + 5, 3, 5, z, z + 2, t === T.BOX_B ? T.BOX_O : T.BOX_B); else box(x, x + 2, 3, 5, z, z + 5, t === T.BOX_B ? T.BOX_O : T.BOX_B); }
+    }
+    [[200, -150], [-60, -300], [300, 200], [-280, -230], [110, 160]].forEach(([cx, cz]) =>   // opplag (speilet)
+      both(cx, cz, (x0, z0) => { for (let k = 0; k < 7; k++) cont(x0 + (k % 3) * 9 + ri(-1, 1), z0 + Math.floor(k / 3) * 8 + ri(-1, 1), k % 2 === 0); }));
+    for (let k = 0; k < 30; k++) { const x = ri(-460, 360), z = ri(20, 400), al = rnd() < 0.5; both(x, z, (px, pz) => cont(px, pz, al)); }
 
     // ---------- veier, spredt dekning, bakker ----------
     road(0, 400, 0, -400, 12);                                    // hovedveien mellom basene gjennom raffineriet

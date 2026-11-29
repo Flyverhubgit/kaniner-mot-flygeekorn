@@ -6,7 +6,29 @@
 //  Slå av: REFINERY_PROPS = false (da ser du bare klossene).
 // ===================================================================
 const REFINERY_PROPS = true;
-let refPropGroup = null, refPumps = [], refFlames = [];
+let refPropGroup = null, refPumps = [], refFlames = [], refFires = [];
+// [NY] Røyk: myke grå/svarte skyer som stiger og blir større (gjenbrukes)
+const REF_SMOKE_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.5, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+// Brann: flammer (kjegler som blafrer) + røyksøyle. big = størrelse. dark = svart oljerøyk.
+function refFire(G, x, y, z, big, dark) {
+  const cones = [];
+  const n = big > 2 ? 5 : 3;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2, rr = i ? big * 0.45 : 0;
+    const m = new THREE.Mesh(new THREE.ConeGeometry(big * (i ? 0.45 : 0.7), big * (i ? 1.6 : 2.4), 8), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xff7a1a : 0xffb030, transparent: true, opacity: 0.85, depthWrite: false }));
+    m.position.set(x + Math.cos(a) * rr, y + big * (i ? 0.8 : 1.2), z + Math.sin(a) * rr); m.raycast = () => {}; G.add(m); cones.push({ m, s: Math.random() * 9, h: m.position.y });
+  }
+  const glow = new THREE.Mesh(new THREE.CircleGeometry(big * 1.4, 16), new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.35, depthWrite: false }));
+  glow.rotation.x = -Math.PI / 2; glow.position.set(x, y + 0.06, z); glow.raycast = () => {}; G.add(glow);
+  const puffs = [], N = big > 2 ? 16 : 11;
+  for (let i = 0; i < N; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: REF_SMOKE_TEX, color: dark ? 0x1e1c1a : 0x55524e, transparent: true, opacity: 0, depthWrite: false }));
+    sp.raycast = () => {}; G.add(sp); puffs.push({ sp, t: i / N });
+  }
+  refFires.push({ cones, glow, puffs, x, y, z, big, life: big > 2 ? 60 : 40 });
+}
 
 function refineryPropsBuild() {
   refPumps = []; refFlames = [];
@@ -23,14 +45,18 @@ function refineryPropsBuild() {
 
   DesertMap.PROPS.forEach(p => {
     if (p.k === 'tank') {                                 // oljetank: vegg, litt mørkere tak, stripe
-      const m = mat(p.c);
-      add(new THREE.CylinderGeometry(p.r, p.r, p.h, 40, 1, true), m, p.x, p.h / 2, p.z, true).material.side = THREE.DoubleSide;
-      add(new THREE.CylinderGeometry(p.r * 0.97, p.r, 0.6, 40), M.steel, p.x, p.h + 0.3, p.z);
-      add(new THREE.CylinderGeometry(p.r + 0.04, p.r + 0.04, 0.5, 40, 1, true), M.rust, p.x, p.h * 0.62, p.z);
+      const m = mat(p.c), y0 = p.y0 || 0;
+      add(new THREE.CylinderGeometry(p.r, p.r, p.h, 40, 1, true), m, p.x, y0 + p.h / 2, p.z, true).material.side = THREE.DoubleSide;
+      add(new THREE.CylinderGeometry(p.r * 0.97, p.r, 0.6, 40), p.burn ? M.dark : M.steel, p.x, y0 + p.h + 0.3, p.z);
+      if (!p.burn) add(new THREE.CylinderGeometry(p.r + 0.04, p.r + 0.04, 0.5, 40, 1, true), M.rust, p.x, y0 + p.h * 0.62, p.z);
+      if (y0) add(new THREE.CylinderGeometry(p.r * 0.9, p.r, 0.4, 40), M.steel, p.x, y0 - 0.2, p.z);   // bunn (vanntårnet)
+      if (p.burn) { refFire(G, p.x, y0 + p.h + 0.6, p.z, Math.min(5, p.r * 0.45), true);   // [NY] stor tank: flere flammer utover taket
+        if (p.r > 6) for (let k = 0; k < 4; k++) { const a = k * 1.7 + 0.4; refFire(G, p.x + Math.cos(a) * p.r * 0.55, y0 + p.h + 0.6, p.z + Math.sin(a) * p.r * 0.55, p.r * 0.28, true); } }
     } else if (p.k === 'tower') {                         // destillasjonstårn: høy grå sylinder med ringer og kuppel
       add(new THREE.CylinderGeometry(p.r, p.r, p.h, 28), M.steel, p.x, p.h / 2, p.z, true);
       for (let y = 4; y < p.h; y += 4) add(new THREE.CylinderGeometry(p.r + 0.08, p.r + 0.08, 0.25, 28), M.dark, p.x, y, p.z);
       add(new THREE.SphereGeometry(p.r, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.steel, p.x, p.h, p.z);
+      if (p.burn) { G.children.slice(-2 - Math.floor(p.h / 4)).forEach(o => { o.material = o.material === M.steel ? M.dark : M.rust; }); refFire(G, p.x, p.h + p.r * 0.6, p.z, 3.2, true); }   // [NY] brennende tårn: svartsvidd
     } else if (p.k === 'sphere') {
       add(new THREE.SphereGeometry(p.r, 32, 20), M.white, p.x, p.y, p.z, true);
     } else if (p.k === 'hcyl') {                          // liggende tank / jernbanevogn / varmeveksler
@@ -65,6 +91,10 @@ function refineryPropsBuild() {
         const t = (k + 0.5) / n, l = add(new THREE.PlaneGeometry(0.25, 3), M.line, p.x0 + dx * t, 0.045, p.z0 + dz * t);
         l.rotation.order = 'YXZ'; l.rotation.y = a; l.rotation.x = -Math.PI / 2;
       }
+    } else if (p.k === 'fire') {                          // [NY] oljebrann på bakken: svart flekk + flammer + røyk
+      const y = yAt(p.x, p.z), sc = new THREE.Mesh(new THREE.CircleGeometry(p.r * 1.8, 20), new THREE.MeshStandardMaterial({ color: 0x15120f, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }));
+      sc.rotation.x = -Math.PI / 2; sc.position.set(p.x, y + 0.04, p.z); sc.raycast = () => {}; G.add(sc);
+      refFire(G, p.x, y, p.z, p.r * 0.45, true);
     } else if (p.k === 'rail') {                          // jernbane: to skinner + sviller
       const len = p.x1 - p.x0, cx = (p.x0 + p.x1) / 2;
       [-0.72, 0.72].forEach(o => add(new THREE.BoxGeometry(len, 0.16, 0.1), M.rail, cx, 0.26, p.z + o));
@@ -81,6 +111,19 @@ function refineryPropsBuild() {
   if (!refPropGroup || typeof desertOn !== 'function' || !desertOn()) return;
   const t = performance.now() / 1000;
   refPumps.forEach(p => { const a = Math.sin(t * p.sp + p.s) * 0.32; p.beam.rotation.z = a; p.rod.position.y = 1.3 + Math.sin(a) * 2.9; });
+  const dt = Math.min(0.1, t - (refineryLoop.last || t)); refineryLoop.last = t;
+  refFires.forEach(F => {
+    F.cones.forEach(c => { const k = 1 + Math.sin(t * 12 + c.s) * 0.15 + Math.sin(t * 27 + c.s) * 0.08; c.m.scale.set(k, k * (1 + Math.sin(t * 8 + c.s) * 0.2), k); c.m.position.y = c.h + Math.sin(t * 9 + c.s) * 0.1 * F.big; });
+    F.glow.material.opacity = 0.28 + Math.sin(t * 15) * 0.06;
+    const near = Math.hypot(camera.position.x - F.x, camera.position.z - F.z) < 450;
+    F.puffs.forEach(p => {
+      p.sp.visible = near; if (!near) return;
+      p.t += dt / (F.life / 4); if (p.t > 1) p.t -= 1;
+      const u = p.t, s = F.big * (1.5 + u * 7);
+      p.sp.position.set(F.x + u * u * 14 + Math.sin(u * 6 + p.t) * 1.5, F.y + F.big * 1.5 + u * F.life, F.z + u * u * 5);   // vinden tar røyken litt mot øst
+      p.sp.scale.set(s, s, 1); p.sp.material.opacity = Math.min(1, u * 6) * (1 - u) * 0.75;
+    });
+  });
   refFlames.forEach(f => { const k = 1 + Math.sin(t * 11 + f.s) * 0.12 + Math.sin(t * 23 + f.s) * 0.08; f.f.scale.set(k, k * (1 + Math.sin(t * 7 + f.s) * 0.15), k); f.f2.scale.setScalar(k); f.f.rotation.y = t; });
 })();
 
