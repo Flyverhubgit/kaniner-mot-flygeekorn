@@ -13,9 +13,11 @@ const DV_SPEC = {
   tank: { max: 9, back: 4, acc: 1.4, turn: 0.85, hw: 1.6, hl: 2.9, camBack: 11, camUp: 5.6 },
   jeep: { max: 18, back: 7, acc: 2.2, turn: 1.7, hw: 1.0, hl: 2.0, camBack: 7.5, camUp: 3.4 },
   jet: { hw: 4.5, hl: 7, h: 3.2 },                     // [NY] F-16 (flyging i desertair.js)
-  heli: { hw: 1.8, hl: 6, h: 3.4 }                     // [NY] angrepshelikopter
+  heli: { hw: 1.8, hl: 6, h: 3.4 },                    // [NY] angrepshelikopter
+  boat: { max: 22, back: 5, acc: 1.1, turn: 1.15, hw: 1.3, hl: 3.8, camBack: 9, camUp: 3.6, boat: true }   // [NY] angrepsbåt (bare på havet)
 };
-const DV_KINDS = ['', 'tank', 'jeep', 'jet', 'heli'];
+const DV_KINDS = ['', 'tank', 'jeep', 'jet', 'heli', 'boat'];
+function dvJeepishC(k) { return k === 'jeep' || k === 'boat'; }   // [NY] båten har samme seter og .50 som jeepen
 function dvIsAir(k) { return k === 'jet' || k === 'heli'; }
 const tankMgW = { id: 'tankmg', mag: 200, magSize: 200, reserve: Infinity, fireDelay: 0.08, reloadTime: 3, climb: 0.002 };   // [NY] nr. 2 i stridsvognen
 let myDvSeat = null, dvGunSend = 0;                    // 'drive' eller 'gun'
@@ -25,7 +27,7 @@ const DV_EXIT_CORNER = true;                           // [NY] GÅ UT (og bytt s
 const JEEP_50C = true;                                 // [NY] jeepens våpen heter .50 i teksten
 addEventListener('keydown', e => {
   if (!DV_SEATS_C || e.repeat || myDv === null || (e.code !== 'Digit1' && e.code !== 'Digit2')) return;
-  const v = dvMine(); if (!v || (v.kind !== 'tank' && v.kind !== 'jeep')) return;
+  const v = dvMine(); if (!v || (v.kind !== 'tank' && !dvJeepishC(v.kind))) return;
   const want = e.code === 'Digit1' ? 'drive' : 'gun';
   if (want === myDvSeat) return;
   if ((want === 'drive' && v.driver) || (want === 'gun' && v.gunner)) { bannerMsg = 'Setet er opptatt'; bannerTime = 1; return; }
@@ -97,6 +99,141 @@ function buildJeep(team) {
   return g;
 }
 
+// [NY] ANGREPSBÅT (militær RIB, ca. 8 m): dyp V-skrog, grå pøser som bøyer opp i baugen, tauline langs pøsene,
+// styrepult med frontrute, takramme med radar og antenner, seter, to påhengsmotorer, .50 på stolpe med skjold i baugen.
+// Gammel enkel modell: BOAT_REAL = false.
+const BOAT_REAL = true;
+function buildBoat(team) {
+  if (!BOAT_REAL) return buildBoatSimple(team);
+  const g = new THREE.Group(), bob = new THREE.Group(); g.add(bob);
+  const M = {
+    tube: new THREE.MeshStandardMaterial({ color: 0x50565c, roughness: 0.75 }),
+    hull: new THREE.MeshStandardMaterial({ color: 0x3a4046, roughness: 0.55, metalness: 0.2 }),
+    deck: new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.95 }),
+    rope: new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 1 }),
+    eng: new THREE.MeshStandardMaterial({ color: 0x1e2124, roughness: 0.4, metalness: 0.3 }),
+    seat: new THREE.MeshStandardMaterial({ color: 0x232527, roughness: 0.9 }),
+    olive: new THREE.MeshStandardMaterial({ color: 0x4c5638, roughness: 0.8 })
+  };
+  // skroget: V-form under pøsene (det meste under vann)
+  const hg = new THREE.BoxGeometry(2.3, 0.75, 8, 4, 1, 8), hp = hg.attributes.position;
+  for (let i = 0; i < hp.count; i++) {
+    let x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i);
+    const front = Math.max(0, (-z - 1.5) / 2.5);                     // smalere og høyere mot baugen
+    if (y < 0) { x *= 0.12; y -= 0.15; y += front * 0.55; }
+    x *= 1 - front * 0.75; if (y > 0) y += front * 0.25;
+    hp.setXYZ(i, x, y, z);
+  }
+  hg.computeVertexNormals();
+  const hull = new THREE.Mesh(hg, M.hull); hull.position.set(0, 0.05, -0.2); bob.add(hull);
+  // pøsene: buet rør på hver side som møtes oppe i baugen
+  for (const sx of [-1, 1]) {
+    const path = new THREE.CatmullRomCurve3([new THREE.Vector3(sx * 1.2, 0.42, 4.1), new THREE.Vector3(sx * 1.25, 0.42, 1.5), new THREE.Vector3(sx * 1.18, 0.46, -1.6),
+      new THREE.Vector3(sx * 0.85, 0.6, -3.5), new THREE.Vector3(sx * 0.25, 0.82, -4.55), new THREE.Vector3(0, 0.86, -4.7)]);
+    bob.add(new THREE.Mesh(new THREE.TubeGeometry(path, 40, 0.43, 14, false), M.tube));
+    const end = new THREE.Mesh(new THREE.SphereGeometry(0.43, 14, 10), M.tube); end.position.set(sx * 1.2, 0.42, 4.1); bob.add(end);
+    const rpath = new THREE.CatmullRomCurve3(path.getPoints(12).slice(1, 11).map(p => new THREE.Vector3(p.x + sx * 0.12, p.y + 0.4, p.z)));
+    bob.add(new THREE.Mesh(new THREE.TubeGeometry(rpath, 30, 0.025, 5, false), M.rope));   // tauline
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.35, 14, 1, true), DVM[team]); band.rotation.x = Math.PI / 2; band.position.set(sx * 1.24, 0.43, 2.6); bob.add(band);   // lagfarge
+  }
+  // dørk og hekkspeil
+  dvB(bob, 2.1, 0.08, 7.0, 0, 0.36, 0.3, M.deck);
+  dvB(bob, 2.2, 0.55, 0.12, 0, 0.5, 3.85, M.hull);
+  // styrepulten med frontrute
+  dvB(bob, 0.95, 1.0, 0.9, 0, 0.88, 0.2, M.hull);
+  dvB(bob, 0.85, 0.06, 0.6, 0, 1.4, 0.05, M.deck);                 // instrumentpanel
+  const ws = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.45, 0.03), DVM.glass); ws.position.set(0, 1.58, -0.18); ws.rotation.x = -0.45; bob.add(ws);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 6, 16), M.eng); wheel.position.set(0, 1.45, 0.62); wheel.rotation.x = -0.6; bob.add(wheel);
+  // takrammen: fire stolper, tak, radar, antenner, lagflagg
+  for (const [x, z] of [[-0.75, -0.3], [0.75, -0.3], [-0.75, 1.6], [0.75, 1.6]]) dvB(bob, 0.06, 2.0, 0.06, x, 1.38, z, DVM.steel);
+  dvB(bob, 1.7, 0.07, 2.2, 0, 2.4, 0.65, M.deck);
+  const radar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.2, 16), new THREE.MeshStandardMaterial({ color: 0xe6e6e2, roughness: 0.6 })); radar.position.set(0, 2.55, 0.3); bob.add(radar);
+  for (const x of [-0.7, 0.7]) dvB(bob, 0.025, 1.5, 0.025, x, 3.15, 1.6, M.eng);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.36), new THREE.MeshStandardMaterial({ color: DVM[team].color, side: THREE.DoubleSide, roughness: 0.9 })); flag.position.set(0.98, 3.7, 1.6); bob.add(flag);
+  // seter (jockeystoler) bak pulten
+  for (const z of [1.25, 2.25]) for (const x of [-0.45, 0.45]) { dvB(bob, 0.42, 0.7, 0.5, x, 0.75, z, M.seat); dvB(bob, 0.42, 0.4, 0.1, x, 1.25, z + 0.22, M.seat); }
+  // to påhengsmotorer
+  for (const x of [-0.5, 0.5]) {
+    const cowl = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.85, 14), M.eng); cowl.position.set(x, 1.0, 4.15); cowl.scale.set(1, 1, 1.3); bob.add(cowl);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.eng); cap.position.set(x, 1.42, 4.15); cap.scale.set(1, 0.5, 1.3); bob.add(cap);
+    dvB(bob, 0.14, 0.9, 0.22, x, 0.3, 4.2, M.eng); dvB(bob, 0.3, 0.06, 0.32, x, -0.1, 4.2, M.eng);
+  }
+  // .50 i baugen: stolpe, skjold, mekanisme, løp med kjøleribber, ammokasse, håndtak
+  const tur = new THREE.Group(); tur.position.set(0, 0.42, -2.5); bob.add(tur);
+  dvB(tur, 0.1, 0.85, 0.1, 0, 0.42, 0, DVM.steel);
+  const piv = new THREE.Group(); piv.position.set(0, 0.95, 0); tur.add(piv);
+  dvB(piv, 0.62, 0.45, 0.04, 0, 0.08, -0.42, M.olive);               // skjold
+  dvB(piv, 0.17, 0.2, 0.75, 0, 0, 0.05, M.eng);                       // mekanismen
+  const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 10), M.eng); jacket.rotation.x = Math.PI / 2; jacket.position.set(0, 0.02, -0.55); piv.add(jacket);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.85, 8), M.eng); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.02, -1.1); piv.add(barrel);
+  const hider = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.12, 8), M.eng); hider.rotation.x = Math.PI / 2; hider.position.set(0, 0.02, -1.55); piv.add(hider);
+  dvB(piv, 0.18, 0.2, 0.3, 0.2, -0.04, 0.05, M.olive);                // ammokassa
+  for (const x of [-0.08, 0.08]) dvB(piv, 0.03, 0.14, 0.03, x, -0.02, 0.48, M.eng);   // håndtakene
+  // sprut fra baugen i fart
+  const spray = new THREE.Group(); spray.position.set(0, 0.2, -3.6); bob.add(spray);
+  for (const sx of [-1, 1]) { const sp = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.9), new THREE.MeshBasicMaterial({ map: dvWakeTex(), transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide })); sp.position.set(sx * 1.2, 0.2, 0.6); sp.rotation.set(0, sx * 0.5, sx * 0.35); spray.add(sp); }
+  spray.visible = false;
+  const wake = new THREE.Mesh(dvWakeGeo(), new THREE.MeshBasicMaterial({ map: dvWakeTex(), transparent: true, opacity: 0.5, depthWrite: false }));
+  wake.position.set(0, 0.09, 3.9); wake.visible = false; g.add(wake);
+  g.userData = { tur, piv, tip: new THREE.Vector3(0, 0, -1.6), kind: 'boat', bob, wake, spray, bobBase: -0.12 };
+  return g;
+}
+// (første, enkle båtmodell – brukes hvis BOAT_REAL = false)
+function buildBoatSimple(team) {
+  const g = new THREE.Group(), bob = new THREE.Group(); g.add(bob);
+  const grey = new THREE.MeshStandardMaterial({ color: 0x4a4f55, roughness: 0.7 }), hull = new THREE.MeshStandardMaterial({ color: 0x2f3338, roughness: 0.6 });
+  for (const sx of [-1, 1]) {                                     // pøsene langs sidene
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 6.6, 14), grey); tube.rotation.x = Math.PI / 2; tube.position.set(sx * 1.15, 0.45, 0.3); bob.add(tube);
+    const end = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), grey); end.position.set(sx * 1.15, 0.45, 3.6); bob.add(end);
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 1.4, 14, 1, true), DVM[team]); stripe.rotation.x = Math.PI / 2; stripe.position.set(sx * 1.15, 0.45, -0.4); bob.add(stripe);
+  }
+  for (const sx of [-1, 1]) {                                     // pøsene bøyer inn til en spiss baug
+    const a = new THREE.Vector3(sx * 1.15, 0.45, -3.0), b = new THREE.Vector3(0, 0.62, -4.7), mid = a.clone().add(b).multiplyScalar(0.5), len = a.distanceTo(b);
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.42, len, 14), grey); seg.position.copy(mid);
+    seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); bob.add(seg);
+  }
+  const tipBall = new THREE.Mesh(new THREE.SphereGeometry(0.4, 12, 8), grey); tipBall.position.set(0, 0.62, -4.7); bob.add(tipBall);
+  const deckF = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.12, 3), hull); deckF.rotation.y = Math.PI; deckF.scale.set(1, 1, 1.3); deckF.position.set(0, 0.42, -3.35); bob.add(deckF);
+  dvB(bob, 2.1, 0.5, 6.8, 0, 0.2, 0.2, hull);                    // skroget
+  dvB(bob, 2.0, 0.08, 6.4, 0, 0.47, 0.3, DVM.dark);               // dørk
+  dvB(bob, 0.9, 1.0, 0.8, 0, 0.98, 0.6, grey);                    // styrepulten
+  const ws = dvB(bob, 0.9, 0.5, 0.05, 0, 1.68, 0.2, DVM.glass); ws.rotation.x = -0.35;
+  dvB(bob, 1.6, 0.5, 0.7, 0, 0.75, 2.2, DVM.dark);                // benk
+  for (const sx of [-0.55, 0.55]) { dvB(bob, 0.4, 1.0, 0.45, sx, 0.75, 3.85, DVM.dark); dvB(bob, 0.12, 0.5, 0.12, sx, 0.05, 3.95, DVM.steel); }   // motorene
+  dvB(bob, 0.25, 0.05, 1.6, 0, 1.9, 2.8, DVM.steel);              // radarbøyle
+  const tur = new THREE.Group(); tur.position.set(0, 0.6, -2.4); bob.add(tur);   // .50 i baugen (svinger rundt)
+  dvB(tur, 0.12, 0.7, 0.12, 0, 0.35, 0, DVM.steel);
+  const piv = new THREE.Group(); piv.position.set(0, 0.85, 0); tur.add(piv);
+  dvB(piv, 0.18, 0.2, 0.9, 0, 0, 0, DVM.dark); dvB(piv, 0.06, 0.06, 0.9, 0, 0.02, -0.85, DVM.dark); dvB(piv, 0.5, 0.35, 0.05, 0, 0.12, -0.35, DVM.steel);
+  const wake = new THREE.Mesh(dvWakeGeo(), new THREE.MeshBasicMaterial({ map: dvWakeTex(), transparent: true, opacity: 0.5, depthWrite: false }));
+  wake.position.set(0, 0.09, 3.4); wake.visible = false; g.add(wake);
+  g.userData = { tur, piv, tip: new THREE.Vector3(0, 0, -1.3), kind: 'boat', bob, wake };
+  return g;
+}
+// [NY] Skumspor: en V som blir bredere og blekner bakover
+let dvWakeT = null;
+function dvWakeTex() {
+  if (dvWakeT) return dvWakeT;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d');
+  for (let y = 0; y < 128; y++) { const a = (1 - y / 128) ** 1.6; for (let i = 0; i < 64; i++) { const edge = Math.abs(i - 32) / 32, foam = (edge > 0.6 ? 1 : 0.35 + Math.random() * 0.4) * a; x.fillStyle = 'rgba(255,255,255,' + foam.toFixed(3) + ')'; x.fillRect(i, y, 1, 1); } }
+  return (dvWakeT = new THREE.CanvasTexture(c));
+}
+function dvWakeGeo() {                                    // trapes: 2.2 m bred ved båten, 8 m bred 14 m bak
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-1.1, 0, 0, 1.1, 0, 0, -4, 0, 14, 4, 0, 14], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 0, 0, 1, 0], 2));
+  g.setIndex([0, 2, 1, 1, 2, 3]); g.computeVertexNormals(); return g;
+}
+// [NY] Båten må ligge på havet (øst for kysten), ikke i land, ikke i kaia eller tankskipet
+function boatFit(x, z, yaw, y, spec) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), SEA = DESERT.SEA_X || 1e9, B = DESERT.BOUND - 1;
+  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1.15], [0, 1], [-1, 0], [1, 0]]) {
+    const lx = a * spec.hw, lz = b * spec.hl, px = x + lx * c + lz * s, pz = z - lx * s + lz * c;
+    if (px < SEA + 1 || px > B || Math.abs(pz) > B) return null;
+    if (dvCell(Math.floor(px), 0, Math.floor(pz)) || dvCell(Math.floor(px), 1, Math.floor(pz))) return null;
+  }
+  return 0;
+}
 // ---------- Fra serveren ----------
 socket.on('dveh', list => {
   dvInfo = list.map(a => ({ id: a[0], kind: DV_KINDS[a[1]] || 'jeep', ammo: a[15] || 0, team: a[2] === 1 ? 'bunny' : 'squirrel', x: a[3], y: a[4], z: a[5], yaw: a[6], ty: a[7], tp: a[8], hp: a[9], driver: a[10], alive: !!a[11], gunner: a[12] || '', gy: a[13] || 0, gp: a[14] || 0 }));
@@ -114,13 +251,13 @@ function dvEnterLocal(v, seat) {
   Object.assign(dvl, { x: v.x, y: v.y, z: v.z, yaw: v.yaw, spd: 0, ty: v.ty, tp: 0 });
   player.yaw = v.yaw; player.pitch = 0;
   dvPrevWeapon = weapon; scoped = false;
-  if (v.kind === 'jeep') { weapon = jeepW; jeepW.mag = jeepW.magSize; }
-  if (myDvSeat === 'gun') { const w = v.kind === 'jeep' ? jeepW : tankMgW; weapon = w; w.mag = w.magSize; player.yaw = v.ty; }   // [NY] jeep-skytteren har .50 cal
+  if (dvJeepishC(v.kind)) { weapon = jeepW; jeepW.mag = jeepW.magSize; }
+  if (myDvSeat === 'gun') { const w = dvJeepishC(v.kind) ? jeepW : tankMgW; weapon = w; w.mag = w.magSize; player.yaw = v.ty; }   // [NY] jeep-skytteren har .50 cal
   if (v.kind === 'jet') { weapon = jetW; jetW.mag = jetW.magSize; }      // [NY] fly: maskinkanon
   if (v.kind === 'heli') { weapon = heliW; heliW.mag = heliW.magSize; }
   if (dvIsAir(v.kind)) { dvl.tp = 0; dvl.ty = 0; dvl.vx = dvl.vy = dvl.vz = 0; }
   if (typeof showWeaponModel === 'function') showWeaponModel();
-  bannerMsg = v.kind === 'jet' ? '&#9992;&#65039; F-16 – W = gass, nesa opp for å lette. Klikk = kanon, G = missil' : v.kind === 'heli' ? '&#128641; HELIKOPTER – Mellomrom = opp, Shift = ned. Klikk = kanon, G = rakett' : myDvSeat === 'gun' ? (v.kind === 'jeep' ? '&#128665; SKYTTER – klikk = .50 cal, 1 = sjåfør' : '&#128737;&#65039; SKYTTER – klikk = maskingevær på taket, 1 = sjåfør') : v.kind === 'tank' ? '&#128737;&#65039; STRIDSVOGN – klikk = kanon, høyre knapp = zoom, 2 = skytter' : '&#128665; JEEP – klikk = .50 cal, 2 = skytter'; bannerTime = 2;
+  bannerMsg = v.kind === 'jet' ? '&#9992;&#65039; F-16 – W = gass, nesa opp for å lette. Klikk = kanon, G = missil' : v.kind === 'heli' ? '&#128641; HELIKOPTER – Mellomrom = opp, Shift = ned. Klikk = kanon, G = rakett' : myDvSeat === 'gun' ? (dvJeepishC(v.kind) ? (v.kind === 'boat' ? '&#128676; ' : '&#128665; ') + 'SKYTTER – klikk = .50 cal, 1 = sjåfør' : '&#128737;&#65039; SKYTTER – klikk = maskingevær på taket, 1 = sjåfør') : v.kind === 'tank' ? '&#128737;&#65039; STRIDSVOGN – klikk = kanon, høyre knapp = zoom, 2 = skytter' : v.kind === 'boat' ? '&#128676; ANGREPSBÅT – W/S = gass, A/D = sving, klikk = .50 cal, 2 = skytter' : '&#128665; JEEP – klikk = .50 cal, 2 = skytter'; bannerTime = 2;
   if (myDvSeat === 'drive') dvEngineStart(v.kind);
 }
 function dvExitLocal() {
@@ -193,12 +330,13 @@ function dvDrive(dt) {
   thr = Math.max(-1, Math.min(1, thr)); turn = Math.max(-1, Math.min(1, turn));
   const want = thr > 0 ? thr * spec.max : thr * spec.back;
   dvl.spd += (want - dvl.spd) * Math.min(1, dt * spec.acc);
-  const steer = tank ? 1 : Math.max(0.25, Math.min(1, Math.abs(dvl.spd) / 6)) * (dvl.spd < -0.3 ? -1 : 1);   // jeepen svinger bare når den ruller
+  const steer = tank ? 1 : spec.boat ? Math.max(0.45, Math.min(1, Math.abs(dvl.spd) / 8)) * (dvl.spd < -0.3 ? -1 : 1) : Math.max(0.25, Math.min(1, Math.abs(dvl.spd) / 6)) * (dvl.spd < -0.3 ? -1 : 1);   // jeepen svinger bare når den ruller
   const nyaw = dvl.yaw - turn * spec.turn * steer * dt;
   const nx = dvl.x - Math.sin(nyaw) * dvl.spd * dt, nz = dvl.z - Math.cos(nyaw) * dvl.spd * dt;
-  const ny = dvFit(nx, nz, nyaw, dvl.y, spec, tank);
+  const fit = spec.boat ? boatFit : dvFit;              // [NY] båten må holde seg på vannet
+  const ny = fit(nx, nz, nyaw, dvl.y, spec, tank);
   if (ny === null) {
-    const ry = dvFit(dvl.x, dvl.z, nyaw, dvl.y, spec, tank);   // kan i hvert fall snu på stedet
+    const ry = fit(dvl.x, dvl.z, nyaw, dvl.y, spec, tank);   // kan i hvert fall snu på stedet
     if (ry !== null) dvl.yaw = nyaw;
     if (Math.abs(dvl.spd) > 6 && typeof shake !== 'undefined') shake = Math.max(shake, 0.3);
     dvl.spd *= -0.2;
@@ -254,7 +392,7 @@ function dvTip(v) {                                     // munningen på stridsv
 function dvShoot() {                                    // kalles først i shoot(). true = ferdig
   if (myDv === null || !desertOn()) return false;
   const v = dvMine();
-  if (v && v.kind === 'jeep' && myDvSeat === 'drive' && v.gunner && DV_SEATS_C) {   // [NY] skytteren har .50 cal – sjåføren kjører
+  if (v && dvJeepishC(v.kind) && myDvSeat === 'drive' && v.gunner && DV_SEATS_C) {   // [NY] skytteren har .50 cal – sjåføren kjører
     fireCooldown = 0.3; bannerMsg = 'Skytteren har maskingeværet (2 = bytt hvis ledig)'; bannerTime = 1.2; return true;
   }
   if (!v || v.kind !== 'tank' || myDvSeat === 'gun') return false;   // jeepen / skytteren / flyene: vanlig skudd med maskingeværet
@@ -376,7 +514,7 @@ let dvEngine = null;
 function dvEngineStart(kind) {
   if (!audioCtx || dvEngine) return;
   // [NY] lyd per kjøretøy: grunntone, filter, styrke, hvor mye den stiger med farten
-  const E = { tank: [38, 260, 0.07, 0.6], jeep: [70, 520, 0.05, 1.4], jet: [120, 1500, 0.06, 1.2], heli: [44, 420, 0.07, 0.4] }[kind] || [70, 520, 0.05, 1.4];
+  const E = { tank: [38, 260, 0.07, 0.6], jeep: [70, 520, 0.05, 1.4], jet: [120, 1500, 0.06, 1.2], heli: [44, 420, 0.07, 0.4], boat: [95, 700, 0.05, 1.6] }[kind] || [70, 520, 0.05, 1.4];
   const o = audioCtx.createOscillator(), o2 = audioCtx.createOscillator(), lp = audioCtx.createBiquadFilter(), g = audioCtx.createGain();
   o.type = 'sawtooth'; o2.type = 'square'; o.frequency.value = E[0]; o2.frequency.value = E[0] * 1.5;
   lp.type = 'lowpass'; lp.frequency.value = E[1];
@@ -412,7 +550,7 @@ function updateDesertVehicles(dt) {
     let m = dvMeshes[v.id];
     if (!m || m.userData.team !== v.team) {
       if (m) dvGroup.remove(m);
-      m = dvMeshes[v.id] = v.kind === 'tank' ? buildDTank(v.team) : v.kind === 'jet' ? buildF16(v.team) : v.kind === 'heli' ? buildHeli(v.team) : buildJeep(v.team);
+      m = dvMeshes[v.id] = v.kind === 'tank' ? buildDTank(v.team) : v.kind === 'jet' ? buildF16(v.team) : v.kind === 'heli' ? buildHeli(v.team) : v.kind === 'boat' ? buildBoat(v.team) : buildJeep(v.team);
       m.userData.team = v.team; m.userData.cur = { x: v.x, y: v.y, z: v.z, yaw: v.yaw, ty: v.ty, tp: v.tp };
       m.traverse(c => { c.raycast = () => {}; });
       dvGroup.add(m);
@@ -431,9 +569,18 @@ function updateDesertVehicles(dt) {
       if (m.userData.flame) m.userData.flame.visible = !!v.driver;
       return;
     }
+    if (m.userData.bob) {                             // [NY] båten gynger, nesa løfter seg i fart, skumspor bak
+      const t = performance.now() / 1000, sp = Math.min(1, Math.hypot(T.x - (m.userData.px || T.x), T.z - (m.userData.pz || T.z)) / Math.max(0.001, dt) / 22);
+      m.userData.px = T.x; m.userData.pz = T.z; m.userData.sp = (m.userData.sp || 0) + (sp - (m.userData.sp || 0)) * Math.min(1, dt * 3);
+      const S = m.userData.sp;
+      m.userData.bob.position.y = (m.userData.bobBase || 0) + Math.sin(t * 1.9 + v.id) * 0.07 + S * 0.15;
+      if (m.userData.spray) { m.userData.spray.visible = S > 0.35; m.userData.spray.scale.setScalar(0.6 + S * 0.8 + Math.sin(t * 17) * 0.08); }
+      m.userData.bob.rotation.x = Math.sin(t * 1.3 + v.id) * 0.03 + S * 0.12; m.userData.bob.rotation.z = Math.sin(t * 1.6 + v.id * 2) * 0.04;
+      m.userData.wake.visible = S > 0.08; m.userData.wake.scale.set(1, 1, 0.3 + S * 1.2); m.userData.wake.material.opacity = 0.3 + S * 0.6;
+    }
     m.userData.tur.rotation.y = c.ty - c.yaw;
     m.userData.piv.rotation.x = c.tp;
-    if (v.kind === 'jeep' && v.gunner && DV_SEATS_C) {  // [NY] jeepens .50 cal følger skytteren
+    if (dvJeepishC(v.kind) && v.gunner && DV_SEATS_C) {  // [NY] jeepens .50 cal følger skytteren
       const gy = mine && myDvSeat === 'gun' ? player.yaw : v.gy, gp = mine && myDvSeat === 'gun' ? player.pitch : v.gp;
       m.userData.tur.rotation.y = gy - c.yaw; m.userData.piv.rotation.x = Math.max(-0.35, Math.min(0.7, gp || 0));
     }
@@ -449,16 +596,16 @@ function updateDesertVehicles(dt) {
   const v = dvMine();
   if (v) {
     const rel = Math.max(0, (dvShellReady - performance.now()) / 1000);
-    if (myDvSeat === 'gun') txt = (v.kind === 'jeep' ? '&#128665; SKYTTER ' : '&#128737;&#65039; SKYTTER ') + v.hp + '% &nbsp; ' + (v.kind === 'jeep' ? '.50 ' + jeepW.mag : 'MG ' + tankMgW.mag) + (isTouch ? '' : ' &nbsp; E = gå ut' + (DV_SEATS_C ? ' &nbsp; 1 = sjåfør' : ''));
+    if (myDvSeat === 'gun') txt = (dvJeepishC(v.kind) ? (v.kind === 'boat' ? '&#128676; SKYTTER ' : '&#128665; SKYTTER ') : '&#128737;&#65039; SKYTTER ') + v.hp + '% &nbsp; ' + (dvJeepishC(v.kind) ? '.50 ' + jeepW.mag : 'MG ' + tankMgW.mag) + (isTouch ? '' : ' &nbsp; E = gå ut' + (DV_SEATS_C ? ' &nbsp; 1 = sjåfør' : ''));
     else if (dvIsAir(v.kind)) txt = (v.kind === 'jet' ? '&#9992;&#65039; F-16 ' : '&#128641; HELIKOPTER ') + v.hp + '% &nbsp; ' + Math.round(dvl.spd * 3.6) + ' km/t &nbsp; høyde ' + Math.round(dvl.y) + ' m &nbsp; ' +
       (v.kind === 'jet' ? '&#128640; missiler ' : '&#128640; raketter ') + (v.ammo || 0) + ' (G)' + (isTouch ? '' : ' &nbsp; E = gå ut (på bakken)');
-    else txt = (v.kind === 'tank' ? '&#128737;&#65039; STRIDSVOGN ' : '&#128665; JEEP ') + v.hp + '% &nbsp; ' +
+    else txt = (v.kind === 'tank' ? '&#128737;&#65039; STRIDSVOGN ' : v.kind === 'boat' ? '&#128676; BÅT ' : '&#128665; JEEP ') + v.hp + '% &nbsp; ' +
       (v.kind === 'tank' ? (rel > 0 ? '<span style="color:#ffb000">lader ' + rel.toFixed(1) + '</span>' : '<span style="color:#7dff7d">KANON KLAR</span>') : (JEEP_50C ? '.50 ' : 'MG ') + jeepW.mag) +
       (isTouch ? '' : ' &nbsp; E = gå ut' + (DV_SEATS_C ? ' &nbsp; 2 = skytter' : ''));
     btn = 'GÅ UT';
   } else {
     const n = dvNear();
-    if (n) { txt = (isTouch ? 'Trykk KJØR' : 'Trykk <b>E</b>') + (n.driver ? ' for å skyte maskingeværet på stridsvognen &#128737;&#65039;' : n.kind === 'jet' ? ' for å fly F-16 &#9992;&#65039;' : n.kind === 'heli' ? ' for å fly helikopteret &#128641;' : ' for å kjøre ' + (n.kind === 'tank' ? 'stridsvognen &#128737;&#65039;' : 'jeepen &#128665;')); btn = n.driver ? 'SKYTTER' : dvIsAir(n.kind) ? 'FLY' : 'KJØR'; }
+    if (n) { txt = (isTouch ? 'Trykk KJØR' : 'Trykk <b>E</b>') + (n.driver ? ' for å skyte maskingeværet på stridsvognen &#128737;&#65039;' : n.kind === 'jet' ? ' for å fly F-16 &#9992;&#65039;' : n.kind === 'heli' ? ' for å fly helikopteret &#128641;' : ' for å kjøre ' + (n.kind === 'tank' ? 'stridsvognen &#128737;&#65039;' : n.kind === 'boat' ? 'båten &#128676;' : 'jeepen &#128665;')); btn = n.driver ? 'SKYTTER' : dvIsAir(n.kind) ? 'FLY' : 'KJØR'; }
   }
   dvHud.style.display = txt ? 'block' : 'none';
   dvHud.innerHTML = txt;
@@ -484,7 +631,7 @@ function updateDesertVehicles(dt) {
       }, { passive: false });
       document.body.appendChild(dvSeatBtn);
     }
-    const mv = myDv !== null ? dvMine() : null, show = mv && (mv.kind === 'tank' || mv.kind === 'jeep');
+    const mv = myDv !== null ? dvMine() : null, show = mv && (mv.kind === 'tank' || dvJeepishC(mv.kind));
     dvSeatBtn.style.display = show ? 'block' : 'none';
     if (show) dvSeatBtn.textContent = myDvSeat === 'gun' ? '🚗 SJÅFØR' : '🎯 SKYTTER';
   }
@@ -510,7 +657,7 @@ function dvTouchButtons() {
     if (!dvTouchHome) { dvTouchHome = {}; for (const n in b) if (b[n]) dvTouchHome[n] = P4.map(q => b[n].style[q]); }
     for (const n in dvTouchHome) P4.forEach((q, i) => { b[n].style[q] = dvTouchHome[n][i]; });
     const put = (n, r, bt) => { if (b[n]) { b[n].style.left = ''; b[n].style.top = ''; b[n].style.transform = ''; b[n].style.right = r + 'px'; b[n].style.bottom = bt + 'px'; } };
-    if (typeof killfeed !== 'undefined') killfeed.style.marginTop = v && DV_EXIT_CORNER ? (v.kind === 'tank' || v.kind === 'jeep' ? '96px' : '50px') : '';   // [NY] drapslista under GÅ UT
+    if (typeof killfeed !== 'undefined') killfeed.style.marginTop = v && DV_EXIT_CORNER ? (v.kind === 'tank' || dvJeepishC(v.kind) ? '96px' : '50px') : '';   // [NY] drapslista under GÅ UT
     if (v && DV_EXIT_CORNER) {
       put('fireBtn', 16, 36);
       if (v.kind === 'heli') { put('jumpBtn', 124, 140); put('crouchBtn', 132, 50); put('nadeBtn', 32, 150); put('reloadBtn', 32, 230); }
@@ -522,7 +669,7 @@ function dvTouchButtons() {
   show(b.swapBtn, !v); show(b.slideBtn, !v); show(b.scopeBtn, !v || (v.kind === 'tank' && myDvSeat === 'drive'));
   show(b.jumpBtn, !v || heli, heli ? 'OPP' : 'HOPP');
   show(b.crouchBtn, !v || heli, heli ? 'NED' : 'DUKK');
-  show(b.nadeBtn, !v || heli || jet || (v.kind === 'jeep' && myDvSeat === 'gun'), heli ? 'RAKETT' : jet ? 'MISSIL' : 'GRANAT');   // jeep-skytteren kan kaste granat
+  show(b.nadeBtn, !v || heli || jet || (dvJeepishC(v.kind) && myDvSeat === 'gun'), heli ? 'RAKETT' : jet ? 'MISSIL' : 'GRANAT');   // jeep-skytteren kan kaste granat
   if (typeof setBtn !== 'undefined') setBtn.style.visibility = v ? 'hidden' : '';
   if (v && typeof touchCrouch !== 'undefined' && touchCrouch) { touchCrouch = false; b.crouchBtn.style.background = 'rgba(255,255,255,0.3)'; }
 }
@@ -536,7 +683,7 @@ if (DV_TOUCH_CLEAN) setTimeout(() => {
 function dvNadeBlocked() {
   if (!DV_TOUCH_CLEAN || myDv === null) return false;
   const v = dvMine(); if (!v) return false;
-  return !(v.kind === 'jeep' && myDvSeat === 'gun');
+  return !(dvJeepishC(v.kind) && myDvSeat === 'gun');
 }
 // [NY] Kjøretøyets liv-boks flyttes dit livet ditt står (nede til venstre) – kjøretøyet ER livet ditt til du går ut
 const DV_HUD_AS_HEALTH = true;

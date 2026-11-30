@@ -10,7 +10,7 @@ let rrGroup = null, rrReedMat = null, rrWaterTex = null;
 const rrTime = { value: 0 };
 
 function rrOn() { return REFINERY_RIVER && typeof desertOn === 'function' && desertOn() && DesertMap.RIVER && DesertMap.RIVER.on; }
-function rrInWater(x, z, y) { return rrOn() && y < 0.6 && DesertMap.inRiver(x, z); }
+function rrInWater(x, z, y) { return rrOn() && y < 0.6 && (DesertMap.inRiver(x, z) || x > DesertMap.SEA_X + 0.5); }   // [NY] også i havet (gå ut av båten)
 
 function rrReedTex() {                                          // siv: mange tynne strå + noen dunkjevler, gjennomsiktig bakgrunn
   const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d');

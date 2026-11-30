@@ -1348,7 +1348,7 @@ io.on('connection', socket => {
     if (!p || !p.alive || !d || !Array.isArray(d.to)) return;
     const to = d.to.map(v => num(v, -500, 500));
     if (to.includes(null)) return;
-    if (DV_SEATS && d.w === 'jeepmg') { const mv = dvOf(p); if (!(mv && mv.kind === 'jeep' && (mv.gunner === p.id || (mv.driver === p.id && !mv.gunner)))) return; }   // [NY] jeep-sjåføren skyter ikke når skytteren har våpenet
+    if (DV_SEATS && d.w === 'jeepmg') { const mv = dvOf(p); if (!(mv && dvJeepish(mv.kind) && (mv.gunner === p.id || (mv.driver === p.id && !mv.gunner)))) return; }   // [NY] jeep-sjåføren skyter ikke når skytteren har våpenet
     p.protectedUntil = 0;                 // skyter du, er beskyttelsen over
     const SHOT_W = ['sniper', 'dart', 'bow', 'crossbow', 'sword', 'flail', 'c7', 'c7s', 'minimi', 'mg42', 'pistol', 'sniper50', 'jeepmg', 'tankmg', 'jetgun', 'heligun', 'fire', 'flame', 'm60'];   // [NY] pilgevær under vann, bue/armbrøst/sverd på Ridderborgen, ørken-våpen (c7s = med lyddemper)
     socket.broadcast.emit('shot', { id: socket.id, to, w: SHOT_W.includes(d.w) ? d.w : 'ak' });
@@ -1408,7 +1408,7 @@ io.on('connection', socket => {
       const W = DESERT_W[d.weapon];
       if (!W) return;
       const mv = dvOf(p), airW = { jetgun: 'jet', heligun: 'heli' }[d.weapon];
-      if (airW ? !(mv && mv.kind === airW && mv.driver === p.id) : d.weapon === 'jeepmg' ? !(mv && mv.kind === 'jeep' && (mv.gunner === p.id || (mv.driver === p.id && !mv.gunner))) : d.weapon === 'tankmg' ? !(mv && mv.gunner === p.id) : !!p.vehicle) return;   // [NY] taket-MG bare i jeepen / for stridsvognskytteren, vanlige våpen bare til fots
+      if (airW ? !(mv && mv.kind === airW && mv.driver === p.id) : d.weapon === 'jeepmg' ? !(mv && dvJeepish(mv.kind) && (mv.gunner === p.id || (mv.driver === p.id && !mv.gunner))) : d.weapon === 'tankmg' ? !(mv && mv.gunner === p.id) : !!p.vehicle) return;   // [NY] taket-MG bare i jeepen / for stridsvognskytteren, vanlige våpen bare til fots
       if (t.vehicle === 'dv') { dvDamage(dvOf(t), dvBulletDmg(dvOf(t), d.weapon), p); return; }
       if (now - (p['last_' + d.weapon] || 0) < W.ms) return;
       p['last_' + d.weapon] = now;
@@ -1746,7 +1746,7 @@ io.on('connection', socket => {
     if (BOT_DRIVE && p && v && !p.isBot && v.team === p.team) botYieldDv(v);   // [NY] en robot sitter der: den gir deg plassen
     if (!p || !p.alive || intermission || mapName !== 'desert' || p.vehicle || !v || !v.alive || v.team !== p.team) return;
     if (Math.hypot(p.x - v.x, p.z - v.z) > (v.kind === 'jet' ? 9 : v.kind === 'heli' ? 8 : 6)) return;   // [NY] F-16 og helikopteret er lange
-    if (v.driver && ((v.kind !== 'tank' && !(DV_SEATS && v.kind === 'jeep')) || v.gunner || !DV_GUNNER)) return;   // [NY] stridsvogn og jeep har plass til en skytter
+    if (v.driver && ((v.kind !== 'tank' && !(DV_SEATS && dvJeepish(v.kind))) || v.gunner || !DV_GUNNER)) return;   // [NY] stridsvogn og jeep har plass til en skytter
     dropHoly(p);
     if (!v.driver) { v.driver = p.id; v.at = Date.now(); }
     else v.gunner = p.id;
@@ -1756,7 +1756,7 @@ io.on('connection', socket => {
   // [NY] BYTT SETE (1 = sjåfør, 2 = skytter) i stridsvogn og jeep – bare til et ledig sete
   socket.on('dvSeat', d => {
     const p = players[socket.id], v = dvOf(p);
-    if (!DV_SEATS || !p || !v || !v.alive || (v.kind !== 'tank' && v.kind !== 'jeep')) return;
+    if (!DV_SEATS || !p || !v || !v.alive || (v.kind !== 'tank' && !dvJeepish(v.kind))) return;
     const want = d && d.seat === 'gun' ? 'gun' : 'drive';
     if (want === 'gun' && v.driver === p.id && !v.gunner) { v.driver = null; v.gunner = p.id; v.gy = v.ty; v.gp = 0; }
     else if (want === 'drive' && v.gunner === p.id && !v.driver) { v.gunner = null; v.driver = p.id; v.at = Date.now(); }
@@ -1785,7 +1785,7 @@ io.on('connection', socket => {
   });
   socket.on('dvFire', d => {                          // stridsvognkanonen
     const p = players[socket.id], v = dvOf(p), now = Date.now();
-    if (!v || v.kind === 'jeep' || v.driver !== p.id || now < v.shellAt || !d || typeof d.id !== 'string' || d.id.length > 40) return;
+    if (!v || dvJeepish(v.kind) || v.driver !== p.id || now < v.shellAt || !d || typeof d.id !== 'string' || d.id.length > 40) return;
     if (!Array.isArray(d.p) || !Array.isArray(d.v)) return;
     const pos = d.p.map(q => num(q, -500, 500)), vel = d.v.map(q => num(q, -250, 250));
     if (pos.includes(null) || vel.includes(null)) return;
@@ -1823,7 +1823,7 @@ io.on('connection', socket => {
     if (!p || !p.alive || !v || !v.alive || v.team === p.team || intermission || now - (p.lastDvHit || 0) < 40) return;
     p.lastDvHit = now;
     const w = typeof d.w === 'string' ? d.w : '';
-    if (w === 'jeepmg' && !(dvOf(p) && dvOf(p).kind === 'jeep' && (dvOf(p).gunner === p.id || (dvOf(p).driver === p.id && !dvOf(p).gunner)))) return;
+    if (w === 'jeepmg' && !(dvOf(p) && dvJeepish(dvOf(p).kind) && (dvOf(p).gunner === p.id || (dvOf(p).driver === p.id && !dvOf(p).gunner)))) return;
     if (w === 'tankmg' && !(dvOf(p) && dvOf(p).gunner === p.id)) return;
     if ((w === 'jetgun' || w === 'heligun') && !(dvOf(p) && dvOf(p).driver === p.id && dvOf(p).kind === (w === 'jetgun' ? 'jet' : 'heli'))) return;
     dvDamage(v, dvBulletDmg(v, w), p);
@@ -2679,9 +2679,15 @@ const DV = {
   tank: { hp: 700, speed: 9, shellMs: 3000 },       // stridsvogn: kanon (lader 3 sek)
   jeep: { hp: 260, speed: 18 },                     // jeep: maskingevær på taket
   jet: { hp: 400, speed: 80, ammo: 2, regenMs: 20000, fireMs: 1200, air: true },   // [NY] F-16: maskinkanon + 2 missiler (ny hvert 20. sek)
-  heli: { hp: 500, speed: 32, ammo: 8, regenMs: 4000, fireMs: 350, air: true }    // [NY] angrepshelikopter: maskinkanon + 8 raketter (ny hvert 4. sek)
+  heli: { hp: 500, speed: 32, ammo: 8, regenMs: 4000, fireMs: 350, air: true },   // [NY] angrepshelikopter: maskinkanon + 8 raketter (ny hvert 4. sek)
+  boat: { hp: 260, speed: 24, boat: true }           // [NY] angrepsbåt (bare på havet på raffineriet): sjåfør + .50 i baugen, som jeepen
 };
-const DV_KIND_CODE = { tank: 1, jeep: 2, jet: 3, heli: 4 };
+const DV_KIND_CODE = { tank: 1, jeep: 2, jet: 3, heli: 4, boat: 5 };
+// [NY] Jeep og båt har samme seter og våpen (.50 cal). ANGRE båtene: REFINERY_BOATS = false
+const REFINERY_BOATS = true;
+function dvJeepish(k) { return k === 'jeep' || k === 'boat'; }
+// Båtene ligger i havet ved hver base (ikke speilet – havet er bare i øst). Nesa (-z) mot midten for kaninene.
+const DV_BOATS = { bunny: [{ x: 446, z: 382, yaw: 0 }, { x: 462, z: 382, yaw: 0 }], squirrel: [{ x: 446, z: -382, yaw: Math.PI }, { x: 462, z: -382, yaw: Math.PI }] };
 // [NY] Smell fra kjøretøy-våpen: stridsvogngranat, F-16-missil, helikopter-rakett
 const DV_BLAST = () => ({ dvshell: DV_SHELL, dvmissile: { dmg: 170, r: 8, blocks: 3.8, big: 2.8, vr: 5, vdmg: 380 }, dvrocket: { dmg: 90, r: 5, blocks: 2.6, big: 1.8, vr: 4, vdmg: 170 } });
 const DV_PARK = [                                   // kaninenes plasser (flygeekornene er speilet)
@@ -2703,6 +2709,9 @@ function dvReset() {
     const sq = team === 'squirrel', pz = pk.z + DM.BDZ, x = sq ? -pk.x : pk.x, z = sq ? -pz : pz, yaw = (pk.yaw || 0) + (sq ? Math.PI : 0);
     dvList.push({ id: dvList.length, kind: pk.kind, team, home: { x, z, yaw }, x, y: 0, z, yaw, ty: DV[pk.kind].air ? 0 : yaw, tp: 0, hp: DV[pk.kind].hp, alive: true, driver: null, at: 0, shellAt: 0, respawnAt: 0, ammo: DV[pk.kind].ammo || 0, ammoAt: 0 });
   }));
+  if (REFINERY_BOATS && DM.LAYOUT === 'refinery') TEAMS.forEach(team => (DV_BOATS[team] || []).forEach(b => {   // [NY] angrepsbåtene
+    dvList.push({ id: dvList.length, kind: 'boat', team, home: { x: b.x, z: b.z, yaw: b.yaw }, x: b.x, y: 0, z: b.z, yaw: b.yaw, ty: b.yaw, tp: 0, hp: DV.boat.hp, alive: true, driver: null, at: 0, shellAt: 0, respawnAt: 0, ammo: 0 });
+  }));
 }
 function dvOf(p) { return p && p.vehicle === 'dv' ? dvList[p.dv] || null : null; }
 function dvLeave(p, place) {
@@ -2711,7 +2720,7 @@ function dvLeave(p, place) {
   if (v && v.gunner === p.id) v.gunner = null;        // [NY] skytteren på taket
   p.vehicle = null; p.dv = -1;
   if (v && place) {                                 // gå ut ved siden av kjøretøyet
-    const side = { tank: 2.8, jeep: 2, jet: 5.5, heli: 3 }[v.kind] || 2;
+    const side = { tank: 2.8, jeep: 2, jet: 5.5, heli: 3, boat: 2.4 }[v.kind] || 2;
     const sx = Math.cos(v.yaw) * side, sz = -Math.sin(v.yaw) * side;
     p.x = v.x + sx; p.z = v.z + sz; p.y = v.y;
     io.to(p.id).emit('dvExit', { x: +p.x.toFixed(2), y: v.y, z: +p.z.toFixed(2) });
@@ -4742,7 +4751,7 @@ setInterval(() => {                                                 // sett robo
   if (!BOT_DRIVE || mapName !== 'desert' || intermission || !dvList.length) return;
   const now = Date.now();
   for (const v of dvList) {
-    if (!v.alive || DV[v.kind].air) continue;
+    if (!v.alive || DV[v.kind].air || DV[v.kind].boat) continue;   // [NY] bottene kjører ikke båt
     const humanNear = Object.values(players).some(h => !h.isBot && h.alive && h.team === v.team && Math.hypot(h.x - v.x, h.z - v.z) < 14);
     const free = b => b && b.isBot && b.alive && !b.vehicle && !b.huey && !b.chute && b.team === v.team && Math.hypot(b.x - v.x, b.z - v.z) < 35;
     if (!v.driver && !humanNear) {
@@ -4758,7 +4767,7 @@ setInterval(() => {                                                 // kjør og 
   if (!BOT_DRIVE || mapName !== 'desert' || intermission || !dvList.length) return;
   const now = Date.now(), dt = 0.1;
   for (const v of dvList) {
-    if (!v.alive || DV[v.kind].air) continue;
+    if (!v.alive || DV[v.kind].air || DV[v.kind].boat) continue;   // [NY] bottene kjører ikke båt
     const d = v.driver && players[v.driver], g = v.gunner && players[v.gunner];
     if (d && d.isBot && (!d.alive || d.vehicle !== 'dv' || d.dv !== v.id)) { v.driver = null; v.bot = null; continue; }
     if (g && g.isBot && (!g.alive || g.vehicle !== 'dv' || g.dv !== v.id)) { v.gunner = null; continue; }

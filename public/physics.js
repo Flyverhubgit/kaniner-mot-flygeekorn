@@ -362,7 +362,7 @@ function phTiltApply(dt) {
   if (typeof dvMeshes === 'undefined' || typeof dvInfo === 'undefined') return;
   const k = Math.min(1, dt * 10);
   dvInfo.forEach(v => {
-    const m = dvMeshes[v.id]; if (!m || v.kind === 'jet' || v.kind === 'heli') return;
+    const m = dvMeshes[v.id]; if (!m || v.kind === 'jet' || v.kind === 'heli' || v.kind === 'boat') return;
     const mine = phCar && phCar.id === v.id && myDv === v.id;
     const tp = mine ? dvl.cp || 0 : (phTilt[v.id] ? phTilt[v.id][0] : 0), tr = mine ? dvl.cr || 0 : (phTilt[v.id] ? phTilt[v.id][1] : 0);
     m.rotation.order = 'YXZ';

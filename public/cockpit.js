@@ -190,7 +190,7 @@ if (GROUND_INSIDE && typeof dvDrive === 'function') {
   dvDrive = function (dt) {
     const r = dvDriveOld(dt);
     const v = r && typeof dvMine === 'function' ? dvMine() : null;
-    if (!v || dvIsAir(v.kind) || !airInside || !alive || scoped) return r;
+    if (!v || dvIsAir(v.kind) || v.kind === 'boat' || !airInside || !alive || scoped) return r;   // [NY] båten: bare utsikt utenfra
     const m = dvMeshes[v.id], c = m ? m.userData.cur : v;
     gLast = performance.now();
     if (v.kind === 'tank') {
