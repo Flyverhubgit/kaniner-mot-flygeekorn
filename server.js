@@ -1221,8 +1221,9 @@ function applyDamage(p, t, dmg, head, weapon) {
     questDied(t);                                      // [NY] døde: oppdraget starter på nytt
     t.streak = 0;
     p.kills++;
-    if (!(mapName === 'jungle' && JUNGLE_CTF)) score[p.team] = (score[p.team] || 0) + 1;   // [NY] (sneglen har egen poengsum)   // [NY] Jungelkrigen: bare flagg teller
-    if (mapName === 'desert' && score[p.team] >= DESERT_KILLS && roundEndsAt > Date.now() + 4000) roundEndsAt = Date.now() + 4000;   // [NY] første lag til 100 drap vinner
+    if (cqOn()) cqTicket(t);                           // [NY] Erobring: laget til den som døde mister en billett
+    else if (!(mapName === 'jungle' && JUNGLE_CTF)) score[p.team] = (score[p.team] || 0) + 1;   // [NY] (sneglen har egen poengsum)   // [NY] Jungelkrigen: bare flagg teller
+    if (mapName === 'desert' && !cqOn() && score[p.team] >= DESERT_KILLS && roundEndsAt > Date.now() + 4000) roundEndsAt = Date.now() + 4000;   // [NY] første lag til 100 drap vinner
     // Drap på rad: KILLINGSPREE (3), USTOPPELIG (5), LEGENDARISK (10), så hver 5.
     p.streak = (p.streak || 0) + 1;
     if (p.streak === 3 || p.streak === 5 || p.streak === 10 || (p.streak > 10 && p.streak % 5 === 0)) {
@@ -1243,6 +1244,7 @@ function killByWorld(t, who, weapon) {
   t.deaths++;
   questDied(t);                                        // [NY] døde: oppdraget starter på nytt
   t.streak = 0;
+  if (cqOn()) cqTicket(t);                             // [NY] Erobring: koster en billett
   io.to(t.id).emit('damaged', { hp: 0, fromX: t.x, fromZ: t.z });
   io.emit('kill', { killer: null, killerName: who, killerTeam: 'none', victim: t.id, victimName: t.name, victimTeam: t.team, head: false, weapon, score });
   // [NY] Kyllingfarmen: døde kommer tilbake i pausen etter bølgen
@@ -1251,7 +1253,7 @@ function killByWorld(t, who, weapon) {
 
 function respawn(p) {
   leaveVehicle(p);                                   // [NY]
-  const sp = spawnFor(p.team);
+  const sp = cqSpawnAt(p) || spawnFor(p.team);         // [NY] Erobring: start ved et punkt laget ditt eier
   if (mapName === 'pirate' && !p.isBot) io.to(p.id).emit('ships', shipPacket());   // [NY] skipenes plass akkurat nå
   p.nades = hordeMap() ? FARM_NADES : NADES_PER_LIFE;      // [NY] 10 granater på kyllingfarmen
   p.rockets = hordeMap() ? FARM_ROCKETS : mapName === 'desert' ? DESERT_ROCKETS : ROCKETS_PER_LIFE;   // [NY] ørkenen: 3 (RPG + bazooka til sammen)
@@ -2239,6 +2241,7 @@ function startMap(name) {
   score = { bunny: 0, squirrel: 0 };
   if (worldName !== 'main') { worldName = 'main'; io.emit('world', { name: 'main' }); }
   mapName = name;
+  cqReset();                                           // [NY] Erobring på raffineriet
   votes = {};
   lobbyVote = { firstAt: 0, countdownAt: 0, chosen: null, sig: '' };
   fires = []; kettleReadyAt.bunny = kettleReadyAt.squirrel = 0;   // [NY] ingen brann når ny bane starter
@@ -4629,7 +4632,15 @@ function dvNavPath(kind, ax, az, bx, bz) {
     N[key] = o;
   }
   const keep = N.ok; N.ok = N[key];
-  try { return navPath(ax, az, bx, bz, 9000); } catch (e) { return null; } finally { N.ok = keep; }
+  try {
+    const d = Math.hypot(bx - ax, bz - az), big = DM.LAYOUT === 'refinery';
+    if (!big || d < 160) return navPath(ax, az, bx, bz, big ? 20000 : 9000);
+    for (const L of [150, 120, 180, 90, 60]) {                     // [NY] stort kart: kjør i etapper på ca. 150 m (ellers gir søket opp)
+      const p = navPath(ax, az, ax + (bx - ax) / d * L, az + (bz - az) / d * L, 20000);
+      if (p && p.length) return p;
+    }
+    return null;
+  } catch (e) { return null; } finally { N.ok = keep; }
 }
 function botYieldDv(v) {                                            // et menneske vil inn: roboten flytter seg
   const d = v.driver && players[v.driver];
@@ -4728,7 +4739,7 @@ function bdDrive(v, b, now, dt) {
   if (speed !== 0) {
     const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw), nx = v.x + fx * speed * dt, nz = v.z + fz * speed * dt;
     const g = groundBelow(nx, v.y + 1.3, nz), N = navGet(), c = N && navCell(N, nx, nz), okc = !c || navOk(N, c[0], c[1]);
-    if (g <= v.y + 1.15 && okc && !inEnemyBase(v.team, nx, v.y, nz) && Math.abs(nx) < 236 && Math.abs(nz) < 236) { v.x = nx; v.z = nz; v.y += (g - v.y) * Math.min(1, dt * 8); }
+    if (g <= v.y + 1.15 && okc && !inEnemyBase(v.team, nx, v.y, nz) && Math.abs(nx) < DM.BOUND && Math.abs(nz) < DM.BOUND) { v.x = nx; v.z = nz; v.y += (g - v.y) * Math.min(1, dt * 8); }
     else { B.replanAt = 0; if (now >= B.revUntil) B.revUntil = now + 1200; }
   } else { const g = groundBelow(v.x, v.y + 1.3, v.z); v.y += (g - v.y) * Math.min(1, dt * 8); }
   // fast? rygg og finn ny vei
@@ -4776,3 +4787,128 @@ setInterval(() => {                                                 // kjør og 
     else if (!g && d && d.isBot && v.kind === 'jeep') bdGun(v, d, now, 'jeepmg');
   }
 }, 100);
+
+
+// ===================================================================
+// [NY] EROBRING 🏁 (Oljeraffineriet): 5 punkter (A–E). Stå i ringen for å ta et punkt (flere = fortere,
+// fiender i ringen = ingen endring). Hvert lag har 300 billetter: hver død koster 1, og laget med færrest
+// punkter blør billetter (0.2 per sek per punkt forskjell). Første lag til 0 taper; ellers flest billetter når tiden går ut.
+// Gjenoppstå ved hovedbasen eller et punkt laget eier (velges på dødsskjermen). ANGRE: CONQUEST = false (da: lagdeathmatch)
+// ===================================================================
+var CONQUEST = true, CQ_TICKETS = +process.env.CQ_TICKETS || 300, CQ_CAP_S = +process.env.CQ_CAP_S || 10, CQ_BLEED = 0.2;   // var: startMap kan kalles før denne linja
+var cq = null;
+function cqOn() { return CONQUEST && !!cq && mapName === 'desert' && DM.LAYOUT === 'refinery'; }
+function cqReset() {
+  cq = null;
+  if (CONQUEST && mapName === 'desert' && DM.LAYOUT === 'refinery') {
+    cq = { pts: DM.CQ.map(c => ({ id: c.id, x: c.x, z: c.z, r: c.r, name: c.name, owner: null, prog: 0, nb: 0, ns: 0 })), tk: { bunny: CQ_TICKETS, squirrel: CQ_TICKETS }, at: Date.now(), over: false };
+    score.bunny = score.squirrel = CQ_TICKETS;
+  }
+  io.emit('cq', cqPacket());
+}
+function cqPacket() {
+  if (!cqOn()) return null;
+  return { p: cq.pts.map(c => [c.id, c.owner === 'bunny' ? 1 : c.owner === 'squirrel' ? 2 : 0, +c.prog.toFixed(3), c.nb, c.ns]), t: [Math.ceil(cq.tk.bunny), Math.ceil(cq.tk.squirrel)] };
+}
+function cqTicket(t) {
+  if (!cqOn() || !TEAMS.includes(t.team)) return;
+  cq.tk[t.team] = Math.max(0, cq.tk[t.team] - 1); cqScore();
+}
+function cqScore() {
+  score.bunny = Math.ceil(cq.tk.bunny); score.squirrel = Math.ceil(cq.tk.squirrel);
+  if (!cq.over && (cq.tk.bunny <= 0 || cq.tk.squirrel <= 0)) {    // ett lag er tomt: runden er over om 4 sek
+    cq.over = true; if (roundEndsAt > Date.now() + 4000) roundEndsAt = Date.now() + 4000;
+    io.emit('cqEnd', { loser: cq.tk.bunny <= 0 ? 'bunny' : 'squirrel' });
+  }
+}
+function cqContested(c, team) {                                     // fiender inne i ringen?
+  return Object.values(players).some(q => q.alive && q.team !== team && TEAMS.includes(q.team) && Math.hypot(q.x - c.x, q.z - c.z) < c.r && (q.y || 0) - terrH(q.x, q.z) < 12);
+}
+setInterval(() => {
+  if (!cqOn() || intermission) return;
+  const dt = 0.5, now = Date.now();
+  cq.pts.forEach(c => {
+    let nb = 0, ns = 0; const inB = [], inS = [];
+    for (const id in players) {
+      const q = players[id];
+      if (!q.alive || Math.hypot(q.x - c.x, q.z - c.z) >= c.r || (q.y || 0) - terrH(q.x, q.z) > 12) continue;   // fly og helikopter teller ikke
+      if (q.team === 'bunny') { nb++; inB.push(q); } else if (q.team === 'squirrel') { ns++; inS.push(q); }
+    }
+    c.nb = nb; c.ns = ns;
+    const was = c.owner;
+    if (nb && ns) return;                                            // kamp om punktet: ingenting skjer
+    const rate = dt / CQ_CAP_S;
+    if (nb || ns) {
+      const dir = nb ? 1 : -1, n = Math.min(3, nb || ns);
+      c.prog = Math.max(-1, Math.min(1, c.prog + dir * rate * (1 + (n - 1) * 0.5)));
+      if (c.owner && (c.owner === 'bunny' ? c.prog <= 0 : c.prog >= 0)) { c.owner = null; io.emit('cqMsg', { id: c.id, ev: 'lost', team: was }); }
+      const T = c.prog >= 1 ? 'bunny' : c.prog <= -1 ? 'squirrel' : null;
+      if (T && c.owner !== T) {
+        c.owner = T;
+        const who = T === 'bunny' ? inB : inS;
+        who.forEach(q => { q.caps = (q.caps || 0) + 1; });
+        io.emit('cqMsg', { id: c.id, ev: 'cap', team: T, ids: who.filter(q => !q.isBot).map(q => q.id) });
+      }
+    } else {                                                         // tomt: glir tilbake til eieren (eller nøytralt)
+      const goal = c.owner === 'bunny' ? 1 : c.owner === 'squirrel' ? -1 : 0, d = goal - c.prog;
+      c.prog += Math.sign(d) * Math.min(Math.abs(d), rate * 0.5);
+    }
+  });
+  const ob = cq.pts.filter(c => c.owner === 'bunny').length, os = cq.pts.filter(c => c.owner === 'squirrel').length;
+  if (ob !== os) { const lose = ob > os ? 'squirrel' : 'bunny'; cq.tk[lose] = Math.max(0, cq.tk[lose] - CQ_BLEED * Math.abs(ob - os) * dt); cqScore(); }
+  io.emit('cq', cqPacket());
+}, 500);
+// Hvor gjenoppstår du? p.cqSpawn = punkt-id (valgt på dødsskjermen) eller null = hovedbasen. Robotene: halvparten ved et eget punkt.
+function cqSpawnAt(p) {
+  if (!cqOn() || !TEAMS.includes(p.team)) return null;
+  let id = p.cqSpawn;
+  if (p.isBot) { const own = cq.pts.filter(c => c.owner === p.team && !cqContested(c, p.team)); id = own.length && Math.random() < 0.5 ? own[Math.floor(Math.random() * own.length)].id : null; }
+  const c = id && cq.pts.find(c => c.id === id);
+  if (!c || c.owner !== p.team || cqContested(c, p.team)) return null;
+  const G = VOX.desert.grid;
+  for (let k = 0; k < 50; k++) {
+    const a = Math.random() * Math.PI * 2, r = c.r * 0.4 + Math.random() * (c.r * 0.6 + 8), x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r, y0 = Math.floor(terrH(x, z));
+    let ok = !DM.inRiver(x, z);
+    for (let ix = Math.floor(x - 0.5); ok && ix <= Math.floor(x + 0.5); ix++) for (let iz = Math.floor(z - 0.5); ok && iz <= Math.floor(z + 0.5); iz++)
+      for (let y = y0; y < y0 + 3; y++) if (G[DM.idx(ix, y, iz)]) { ok = false; break; }
+    if (ok) return { x, y: terrH(x, z), z, yaw: Math.atan2(-(c.x - x), -(c.z - z)) };
+  }
+  return null;
+}
+io.on('connection', socket => {
+  socket.on('cqSpawn', d => { const p = players[socket.id]; if (p) p.cqSpawn = d && typeof d.id === 'string' && /^[A-E]$/.test(d.id) ? d.id : null; });
+  socket.on('cqAsk', () => socket.emit('cq', cqPacket()));
+});
+// Robotene: angripere går mot nærmeste punkt laget ikke eier, forsvarere passer på et eget punkt (helst et som angripes)
+{
+  const desertSquadGoalCq = desertSquadGoal;
+  desertSquadGoal = function (b, q, now) {
+    if (!cqOn()) return desertSquadGoalCq(b, q, now);
+    if (q.role === 'defend') {
+      const own = cq.pts.filter(c => c.owner === b.team);
+      if (own.length && (!q.amb || now > q.amb.until || !own.some(c => Math.hypot(c.x - q.amb.x, c.z - q.amb.z) < c.r + 5))) {
+        const hot = own.filter(c => (b.team === 'bunny' ? c.ns : c.nb) > 0), list = hot.length ? hot : own, c = list[Math.floor(Math.random() * list.length)];
+        const a = Math.random() * 6.28; q.amb = { x: c.x + Math.cos(a) * c.r * 0.6, z: c.z + Math.sin(a) * c.r * 0.6, until: now + 60000 };
+      }
+      if (q.amb) return [q.amb.x, q.amb.z];
+    }
+    const want = cq.pts.filter(c => c.owner !== b.team || (b.team === 'bunny' ? c.ns : c.nb) > 0);
+    if (want.length) {
+      if (!q.cqT || now > q.cqT.until || !want.some(c => c.id === q.cqT.id)) {
+        want.sort((u, v) => Math.hypot(u.x - b.x, u.z - b.z) - Math.hypot(v.x - b.x, v.z - b.z));
+        const c = Math.random() < 0.75 ? want[0] : want[Math.floor(Math.random() * want.length)], a = Math.random() * 6.28;
+        q.cqT = { id: c.id, x: c.x + Math.cos(a) * c.r * 0.5, z: c.z + Math.sin(a) * c.r * 0.5, until: now + 90000 };
+      }
+      return [q.cqT.x, q.cqT.z];
+    }
+    return desertSquadGoalCq(b, q, now);
+  };
+  const bdGoalCq = bdGoal;
+  bdGoal = function (v, b) {
+    if (!cqOn()) return bdGoalCq(v, b);
+    const want = cq.pts.filter(c => c.owner !== v.team);
+    if (!want.length) return bdGoalCq(v, b);
+    want.sort((u, w) => Math.hypot(u.x - v.x, u.z - v.z) - Math.hypot(w.x - v.x, w.z - v.z));
+    const c = want[0]; return [c.x + (Math.random() - 0.5) * c.r, c.z + (Math.random() - 0.5) * c.r];
+  };
+}
