@@ -118,6 +118,7 @@ function desertSetLayout(l) {
   if (typeof desertHillsRebuild === 'function') desertHillsRebuild();      // bakkene (deserthills.js)
   if (typeof refineryPropsBuild === 'function') refineryPropsBuild();      // tanker, tårn, rør (refineryprops.js)
   if (typeof gmPlace === 'function') gmPlace();                            // GMLRS-lastebilene og radioene (gmlrs.js)
+  if (typeof refineryRiverBuild === 'function') refineryRiverBuild();      // elva, sivet, bruene (refineryriver.js)
   if (typeof hillMapNow !== 'undefined') hillMapNow = null;                 // hillH() leser kartet på nytt (maphills.js)
   if (typeof phMap !== 'undefined') phMap = '';                             // fysikken bygger bakken på nytt (physics.js)
 }

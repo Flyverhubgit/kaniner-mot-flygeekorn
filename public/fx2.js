@@ -125,6 +125,7 @@ function fx2Muzzle(from, to, w) {
 // ---------- treff: hva traff kula? ----------
 function fx2Surface(p, n) {
   const map = typeof currentMap !== 'undefined' ? currentMap : '';
+  if (map === 'desert' && typeof rrInWater === 'function' && rrInWater(p.x, p.z, p.y - 0.15)) return 'water';   // [NY] elva på raffineriet
   if (map === 'jungle' && typeof JUNGLE !== 'undefined') {
     if (JUNGLE.inRiver && JUNGLE.inRiver(p.x, p.z) && p.y < 0.6) return 'water';
     if (typeof jungleWorld !== 'undefined' && jungleWorld && typeof solidCell === 'function') {

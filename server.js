@@ -4087,6 +4087,27 @@ function jgPlantLen(a, b) {                                     // hvor mange me
   };
 }
 
+// [NY] SIVET VED ELVA (Oljeraffineriet): bottene ser ikke gjennom mer enn 7 m med siv/busker under 2.8 m.
+//  Ligger du godt inne i sivet, ser de deg bare helt nært. ANGRE: REFINERY_REEDS_BLOCK = false
+const REFINERY_REEDS_BLOCK = true, RF_SEE_REEDS = 7, RF_REED_TOP = 2.8;
+function rfReedLen(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dz), n = Math.ceil(d);
+  let len = 0;
+  for (let i = 0; i < n; i++) {
+    const k = (i + 0.5) / n, x = a.x + dx * k, z = a.z + dz * k, y = a.y + dy * k;
+    if (DM.inReeds(x, z) && y - terrH(x, z) < RF_REED_TOP) len += d / n;
+  }
+  return len;
+}
+{
+  const losClearReeds = losClear;
+  losClear = function (a, b) {
+    if (!losClearReeds(a, b)) return false;
+    if (REFINERY_REEDS_BLOCK && mapName === 'desert' && DM.RIVER && DM.RIVER.on && rfReedLen(a, b) > RF_SEE_REEDS) return false;
+    return true;
+  };
+}
+
 // ===================================================================
 // [NY] SNUBLETRÅD (Jungelkrigen) 🪤
 //  B = spenn en snubletråd tvers over stien foran deg (2 per liv). Laget ditt ser et merke over tråden, fiender

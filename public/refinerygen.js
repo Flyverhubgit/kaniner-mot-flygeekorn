@@ -10,6 +10,7 @@
     const { set, get, box, rnd, ri, house, nest, container, palm, ruin, damage, clutter, freeArea, setSeed } = H;
     const { T, CQ, PROPS, hills, NY, SEA_X } = C;
     setSeed(91);
+    if (H.riverGuard) H.riverGuard(true);                         // [NY] ingenting bygges ute i elva
     const top = NY - 1;
     // --- hjelpere ---
     function cyl(cx, cz, r, y0, y1, t, hollow) {                 // stående sylinder av klosser
@@ -193,7 +194,7 @@
       for (let k = 0; k <= 18; k++) box(x - 24 + k, x - 24 + k, k + 1, k + 1, z + 6, z + 7, T.GRATE);   // lang trapp opp
       box(x - 6, x + 1, 19, 19, z, z + 7, T.GRATE);
     }
-    both(-250, -125, (x, z) => silos(x, z));
+    both(-205, -165, (x, z) => silos(x, z));                     // [NY] flyttet (elva går der de sto før: -250, -125)
 
     // utbrente bilvrak langs veiene (lastebiler og tankbiler, god dekning)
     function wreck(x, z, along, tanker) {
@@ -239,6 +240,28 @@
       const x = ri(-480, 380), z = ri(-470, 470), r = ri(22, 48), h = 3 + rnd() * 7;
       hills.push([x + 0.5, z + 0.5, r, h]); hills.push([-0.5 - x, -0.5 - z, r, h]);
     }
+    // [NY] BRUER der veiene krysser elva: betongdekke (klienten tegner det), rekkverk av stål, slak rampe i bakken (desertmap terrain)
+    if (C.RIVER && C.RIVER.on) {
+      if (H.riverGuard) H.riverGuard(false);
+      const hw = C.RIVER.W / 2;
+      PROPS.filter(p => p.k === 'road').forEach(r => {
+        const dx = r.x1 - r.x0, dz = r.z1 - r.z0, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+        let prev = C.riverS(r.x0, r.z0);
+        for (let u = 1; u <= L; u++) {
+          const x = r.x0 + ux * u, z = r.z0 + uz * u, sNow = C.riverS(x, z);
+          if ((prev < 0) !== (sNow < 0)) {
+            PROPS.push({ k: 'bridge', x, z, ux, uz, nx, nz, w: r.w, h: C.RIVER.BRIDGE_H });
+            for (let v = -hw - 4; v <= hw + 4; v += 0.5) {          // rekkverk på begge sider over vannet
+              const px = x + ux * v, pz = z + uz * v;
+              if (Math.abs(C.riverS(px, pz)) > hw + 3) continue;
+              for (const sd of [-1, 1]) { const qx = Math.floor(px + nx * sd * (r.w / 2 + 0.5)), qz = Math.floor(pz + nz * sd * (r.w / 2 + 0.5)); set(qx, 1, qz, T.STEEL); }
+            }
+          }
+          prev = sNow;
+        }
+      });
+    }
+
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = refinery;
   else root.RefineryGen = refinery;

@@ -7,7 +7,15 @@
 // ===================================================================
 (function (root) {
   let NX = 480, NY = 16, NZ = 480, X0 = -240, Z0 = -240;   // [NY] endres av setLayout (raffineriet er 1000 x 1000)
-  let LAYOUT = 'desert', BDZ = 0;                             // [NY] BDZ: basene flyttes så langt ut (nord/sør) på store kart
+  let LAYOUT = 'desert', BDZ = 0;
+  // [NY] ELVA på raffineriet: slynger seg nord–sør mellom oljefeltet (B) og tankanlegget (A).
+  // Bunnen ligger på 0, vannet på 0.7 m, voller på begge sider, høyt siv og busker på vestsiden. Bruer der veiene krysser.
+  let riverGuard = false;
+  const RIVER = { on: false, x0: -255, W: 16, WATER: 0.7, REED: 26, BRIDGE_H: 1.2 };
+  function riverX(z) { return RIVER.x0 + 18 * Math.sin(z / 70) + 10 * Math.sin(z / 23); }
+  function riverS(x, z) { return x - riverX(z); }                 // minus = vestsiden (sivet)
+  function inRiver(x, z) { return RIVER.on && Math.abs(riverS(x, z)) < RIVER.W / 2; }
+  function inReeds(x, z) { if (!RIVER.on) return false; const s = riverS(x, z); return s < -RIVER.W / 2 + 1 && s > -RIVER.W / 2 - RIVER.REED; }                             // [NY] BDZ: basene flyttes så langt ut (nord/sør) på store kart
 
   const T = { CLAY: 1, CLAY2: 2, ROOF: 3, STEP: 4, BAG: 5, HESCO: 6, ROCK: 7, DUNE: 8, TRUNK: 9, LEAF: 10,
     TENT_R: 11, TENT_G: 12, METAL: 13, BOX_B: 14, BOX_O: 15, WOOD: 16, CLOTH: 17, RUIN: 18, RED: 19, GREEN: 20,
@@ -68,6 +76,7 @@
       z += DZ;
       if (MIR) { x = -1 - x; z = -1 - z; }
       if (x < X0 || x >= X0 + NX || z < Z0 || z >= Z0 + NZ || y < 0 || y >= NY) return;
+      if (t && riverGuard && Math.abs(riverS(x + 0.5, z + 0.5)) < RIVER.W / 2 + 2) return;   // [NY] ingen klosser i elva (unntatt bruene)
       g[idx(x, y, z)] = t;
     }
     function get(x, y, z) {
@@ -119,6 +128,7 @@
     }
     // [NY] Er dette området helt tomt (for skur og rot)? m = ekstra margin rundt
     function freeArea(x0, x1, z0, z1, m, h) {
+      if (riverGuard && Math.abs(riverS((x0 + x1) / 2, (z0 + z1) / 2)) < RIVER.W / 2 + 6 + Math.max(x1 - x0, z1 - z0) / 2 + m) return false;   // [NY] ikke i/ved elva
       for (let x = x0 - m; x <= x1 + m; x++) for (let z = z0 - m; z <= z1 + m; z++) for (let y = 0; y <= (h || 2); y++) if (get(x, y, z)) return false;
       return true;
     }
@@ -301,7 +311,8 @@
       MIR = true; flag = T.GREEN; tent = T.TENT_G; halfBase();
       DZ = 0; MIR = false;
       const RG = typeof RefineryGen !== 'undefined' ? RefineryGen : require('./refinerygen.js');
-      RG({ set, get, box, rnd, ri, house, nest, container, palm, ruin, damage, shed, clutter, freeArea, rock, setSeed: v => { seed = v; } }, { T, CQ, PROPS, hills: hillList, NX, NY, NZ, X0, Z0, BOUND, BDZ, SEA_X });
+      RG({ set, get, box, rnd, ri, house, nest, container, palm, ruin, damage, shed, clutter, freeArea, rock, setSeed: v => { seed = v; }, riverGuard: v => { riverGuard = !!v && RIVER.on; } }, { T, CQ, PROPS, hills: hillList, NX, NY, NZ, X0, Z0, BOUND, BDZ, SEA_X, RIVER, riverS });
+      riverGuard = false;
       return g;
     }
     MIR = false; flag = T.RED; tent = T.TENT_R; half();
@@ -350,9 +361,10 @@
       flatZones.push([s * HELIPAD.x, s * HELIPAD.z, HELIPAD.r + 10, HELIPAD.r + 10]);
     });
     OASES.forEach(o => flatZones.push([o.x, o.z, o.r + 12, o.r + 12]));
+    const bridgeList = PROPS.filter(p => p.k === 'bridge');
     for (let i = 0; i < TN; i++) for (let j = 0; j < TN; j++) {
       const x = X0 + i * TS, z = Z0 + j * TS;
-      let h = 0;
+      let h = 0, roadK = 1;
       for (const [hx, hz, r, hh] of hillList) { const q = ((x - hx) ** 2 + (z - hz) ** 2) / (r * r); if (q < 1) { const f = 1 - q; h = Math.max(h, hh * f * f * (3 - 2 * f)); } }
       h += 0.35 * (Math.sin(x * 0.045 + 1.3) * Math.sin(z * 0.038 + 0.7) + 1);       // svak bølging overalt
       let keep = ss(4, 24, dist[i * TN + j]);                                         // flat ved klosser
@@ -360,9 +372,18 @@
       keep = Math.min(keep, ss(0, 10, BOUND - Math.max(Math.abs(x), Math.abs(z))) + 0);
       if (LAYOUT === 'refinery') {                                 // [NY] raffineriet: flate veier, slak kyst ned mot havet
         keep = Math.min(keep, 1 - ss(SEA_X - 45, SEA_X - 12, x));
-        for (const r of roadSegs) { const ax = r.x1 - r.x0, az = r.z1 - r.z0, L2 = ax * ax + az * az || 1, t = Math.max(0, Math.min(1, ((x - r.x0) * ax + (z - r.z0) * az) / L2)), d = Math.hypot(x - r.x0 - ax * t, z - r.z0 - az * t); keep = Math.min(keep, ss(r.w / 2 + 1, r.w / 2 + 14, d)); }
+        for (const r of roadSegs) { const ax = r.x1 - r.x0, az = r.z1 - r.z0, L2 = ax * ax + az * az || 1, t = Math.max(0, Math.min(1, ((x - r.x0) * ax + (z - r.z0) * az) / L2)), d = Math.hypot(x - r.x0 - ax * t, z - r.z0 - az * t); keep = Math.min(keep, ss(r.w / 2 + 1, r.w / 2 + 14, d)); roadK = Math.min(roadK, ss(r.w / 2 + 1, r.w / 2 + 10, d)); }
       }
-      H[i * TN + j] = h * keep;
+      let v = h * keep;
+      if (RIVER.on) {                                              // [NY] elva: voller, flat bunn, bruer
+        const s = riverS(x, z), a = Math.abs(s), hw = RIVER.W / 2;
+        const bank = (s < 0 ? 3.6 : 2.6) * Math.min(ss(hw, hw + 8, a), 1 - ss(hw + 10, hw + 42, a)) * ss(4, 16, dist[i * TN + j]) * roadK;
+        v = Math.max(v, bank) * ss(hw - 0.5, hw + 2.5, a);
+        for (const b of bridgeList) { if (Math.abs(z - b.z) > 40) continue;
+          const d = Math.abs((x - b.x) * b.nx + (z - b.z) * b.nz);   // avstand fra veiens midtlinje
+          if (d < b.w / 2 + 2) v = Math.max(v, RIVER.BRIDGE_H * (1 - ss(hw + 3, hw + 15, a)) * (1 - ss(b.w / 2, b.w / 2 + 2, d))); }
+      }
+      H[i * TN + j] = v;
     }
     const MAXD = 0.62 * TS;                                            // maks ca. 32 grader: skrap toppen av for bratte bakker
     for (let it = 0; it < 12; it++) for (let i = 1; i < TN - 1; i++) for (let j = 1; j < TN - 1; j++) {
@@ -378,7 +399,7 @@
     return { H, TS, TN, TNX: TN, TNZ: TN, X0, Z0, h, list: hillList.slice() };
   }
 
-  const api = { NX, NY, NZ, X0, Z0, T, INFO, idx, build, SPAWNS, OASES, BOUND, RADIO, RUNWAY, HELIPAD, HILLS, terrain, CQ, PROPS, LAYOUT, BDZ, SEA_X, HIDE_T: [] };
+  const api = { RIVER, riverX, riverS, inRiver, inReeds, NX, NY, NZ, X0, Z0, T, INFO, idx, build, SPAWNS, OASES, BOUND, RADIO, RUNWAY, HELIPAD, HILLS, terrain, CQ, PROPS, LAYOUT, BDZ, SEA_X, HIDE_T: [] };
   // [NY] BYTT UTSEENDE: 'desert' (480 x 480, landsbyen) eller 'refinery' (1000 x 1000, oljeraffineriet med erobring)
   const BASE0 = { SP: Object.assign({}, SPAWNS.bunny), RW: Object.assign({}, RUNWAY), HP: Object.assign({}, HELIPAD), RD: Object.assign({}, RADIO), OA: OASES.map(o => Object.assign({}, o)) };
   function setLayout(name) {
@@ -391,6 +412,7 @@
     OASES.length = 0; if (LAYOUT === 'desert') BASE0.OA.forEach(o => OASES.push(Object.assign({}, o)));
     if (LAYOUT === 'desert') { CQ.length = 0; PROPS.length = 0; }
     Object.assign(api, { NX, NY, NZ, X0, Z0, BOUND, LAYOUT, BDZ, SEA_X });
+    RIVER.on = LAYOUT === 'refinery';
     if (LAYOUT === 'refinery') { api.CHUNK = 50; api.SPARSE = true; api.HIDE_T = [T.TANKW, T.PIPE]; } else { delete api.CHUNK; delete api.SPARSE; api.HIDE_T = []; }
     terrCache = null; terrFor = null;
   }

@@ -318,7 +318,7 @@ function phCarDrive(dt) {
   if (Math.abs(t.x) > B && Math.sign(lv.x) === Math.sign(t.x)) b.setLinvel({ x: -lv.x * 0.3, y: lv.y, z: lv.z }, true);
   if (Math.abs(t.z) > B && Math.sign(lv.z) === Math.sign(t.z)) b.setLinvel({ x: lv.x, y: lv.y, z: -lv.z * 0.3 }, true);
   // ikke fortere enn serveren godtar
-  const hs = Math.hypot(lv.x, lv.z), cap = spec.max * 1.25; if (hs > cap) b.setLinvel({ x: lv.x * cap / hs, y: lv.y, z: lv.z * cap / hs }, true);
+  const hs = Math.hypot(lv.x, lv.z), wet = typeof rrInWater === 'function' && rrInWater(b.translation().x, b.translation().z, 0), cap = spec.max * (wet ? 0.4 : 1.25); if (hs > cap) b.setLinvel({ x: lv.x * cap / hs, y: lv.y, z: lv.z * cap / hs }, true);
   // les av: posisjon, retning, helning
   const q = b.rotation(); phQ.set(q.x, q.y, q.z, q.w); phE.setFromQuaternion(phQ, 'YXZ');
   const org = new THREE.Vector3(0, -(C.h + C.rest + C.r) + 0.05, 0).applyQuaternion(phQ);   // modellens nullpunkt (bunnen) – roterer rundt midten av karosseriet
