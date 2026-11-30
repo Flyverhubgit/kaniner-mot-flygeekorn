@@ -1,0 +1,159 @@
+// ===================================================================
+//  [NY] KLASSER 🪖🥷🔧🎯⛑️ (ørkenkartene: Ørkenkrigen og Oljeraffineriet)
+//  Velg klasse når du er død (knapper, eller tastene Q W E R T). Den gjelder fra neste gang du starter.
+//  Hver klasse har sine våpen og sitt utseende (andre ser det):
+//    Soldat: C7, Minimi, MG42, pistol          · Spesialstyrker: C7, pistol (+ karabin, ekstra C4, røyk – steg 2)
+//    Ingeniør: C7, pistol, RPG, bazooka (+ miner, reparasjon – steg 3) · Snikskytter: .50, pistol, ghillie (+ usynlig – steg 4)
+//    Sanitet: C7, pistol (+ helse, gjenoppliving – steg 5)
+//  Serveren husker klassen (server.js "KLASSER") og forteller de andre. ANGRE: CLASSES_ON = false (alle våpen som før).
+// ===================================================================
+const CLASSES_ON = true;
+const CLASSES = {
+  soldier:  { name: 'Soldat',         icon: '🪖', key: 'KeyQ', w: ['c7', 'minimi', 'mg42', 'pistol'] },
+  specops:  { name: 'Spesialstyrker', icon: '🥷', key: 'KeyW', w: ['c7', 'pistol'] },
+  engineer: { name: 'Ingeniør',       icon: '🔧', key: 'KeyE', w: ['c7', 'pistol', 'rpg', 'bazooka'] },
+  sniper:   { name: 'Snikskytter',    icon: '🎯', key: 'KeyR', w: ['sniper50', 'pistol'] },
+  medic:    { name: 'Sanitet',        icon: '⛑️', key: 'KeyT', w: ['c7', 'pistol'] }
+};
+const CLS_IDS = Object.keys(CLASSES);
+let myClass = 'soldier', myClassNext = (() => { try { const c = localStorage.getItem('kmf-class'); return CLASSES[c] ? c : 'soldier'; } catch (e) { return 'soldier'; } })();
+
+function clsOn() { return CLASSES_ON && typeof desertWeaponsOn !== 'undefined' && desertWeaponsOn; }
+function clsWeaponObj(id) { return { c7: akW, minimi: minimiW, mg42: mg42W, sniper50: sniperW, pistol: pistolW, rpg: bazW, bazooka: bazW }[id]; }
+function clsAllowed(id) { return !clsOn() || CLASSES[myClass].w.includes(id); }
+
+// Bytt til klassens våpen (rekkefølgen for musehjul/telefon-knappen også)
+function clsApplyLoadout() {
+  if (!clsOn()) return;
+  const C = CLASSES[myClass], list = [];
+  C.w.forEach(id => { const o = clsWeaponObj(id); if (o && !list.includes(o)) list.push(o); });
+  WEAPON_ORDER.length = 0; list.forEach(w => WEAPON_ORDER.push(w));
+  if (C.w.includes('rpg') || C.w.includes('bazooka')) { rocketKind = C.w.includes('rpg') ? 'rpg' : 'bazooka'; bazW.id = rocketKind; }
+  const cur = typeof dwCur === 'function' ? dwCur() : null;
+  if (!cur || !C.w.includes(cur)) { const first = clsWeaponObj(C.w[0]); if (first && typeof switchWeapon === 'function') switchWeapon(first); }
+  else if (typeof showWeaponModel === 'function') showWeaponModel();
+}
+function clsChoose(c) {
+  if (!CLASSES[c]) return;
+  myClassNext = c; try { localStorage.setItem('kmf-class', c); } catch (e) {}
+  socket.emit('cls', { cls: c }); clsPickDraw(true);
+}
+
+// Tastene 1–7: bare klassens våpen
+if (typeof desertKey === 'function') {
+  const desertKeyCls = desertKey;
+  desertKey = function (code) {
+    if (clsOn()) {
+      const id = { Digit1: 'c7', Digit2: 'minimi', Digit3: 'mg42', Digit4: 'sniper50', Digit5: 'pistol', Digit6: 'rpg', Digit7: 'bazooka' }[code];
+      if (id && !(typeof dvBusy === 'function' && dvBusy()) && !clsAllowed(id)) { clsToast(CLASSES[myClass].icon + ' ' + CLASSES[myClass].name + ' har ikke ' + (DW_NAMES[id] || id.toUpperCase())); return true; }
+    }
+    return desertKeyCls.apply(this, arguments);
+  };
+}
+if (typeof setDesertWeapons === 'function') {
+  const setDesertWeaponsCls = setDesertWeapons;
+  setDesertWeapons = function (on) { const r = setDesertWeaponsCls.apply(this, arguments); if (on) clsApplyLoadout(); return r; };
+}
+
+// ---------- serveren ----------
+socket.on('respawn', () => { myClass = myClassNext; clsApplyLoadout(); });
+socket.on('welcome', () => { socket.emit('cls', { cls: myClassNext }); });
+socket.on('pcls', d => {
+  if (!d) return;
+  if (d.id === myId) { myClass = CLASSES[d.cls] ? d.cls : 'soldier'; clsApplyLoadout(); return; }
+  if (typeof others !== 'undefined' && others[d.id]) others[d.id].cls = d.cls;
+});
+socket.on('pclsAll', m => { if (!m || typeof others === 'undefined') return; for (const id in m) if (others[id]) others[id].cls = m[id]; });   // alle klassene, hvert 3. sek
+
+// ---------- velger (når du er død) ----------
+const clsPick = document.createElement('div');
+clsPick.style.cssText = 'position:fixed;bottom:29%;left:50%;transform:translateX(-50%);display:none;padding:8px 10px;border-radius:14px;background:rgba(0,0,0,.55);color:#fff;font:600 14px Fredoka,sans-serif;text-align:center;z-index:40;white-space:nowrap';
+document.body.appendChild(clsPick);
+const clsToastEl = document.createElement('div');
+clsToastEl.style.cssText = 'position:fixed;bottom:22%;left:50%;transform:translateX(-50%);display:none;padding:4px 10px;border-radius:10px;background:rgba(0,0,0,.5);color:#ffd9a0;font:600 14px Fredoka,sans-serif;z-index:40;pointer-events:none';
+document.body.appendChild(clsToastEl);
+let clsToastT = 0;
+function clsToast(t) { clsToastEl.textContent = t; clsToastEl.style.display = 'block'; clsToastT = 2; }
+function clsPickDraw(force) {
+  const sig = myClassNext + '|' + myClass;
+  if (!force && clsPick.dataset.sig === sig) return;
+  clsPick.dataset.sig = sig;
+  const kl = { KeyQ: 'Q', KeyW: 'W', KeyE: 'E', KeyR: 'R', KeyT: 'T' };
+  clsPick.innerHTML = '<div style="margin-bottom:3px">Klasse' + (myClassNext !== myClass ? ' (neste gang du starter)' : '') + ':</div>' + CLS_IDS.map(c => {
+    const C = CLASSES[c], on = c === myClassNext;
+    return '<button data-c="' + c + '" style="margin:3px;padding:5px 8px;min-width:78px;border-radius:9px;border:2px solid ' + (on ? '#ffd54a' : 'rgba(255,255,255,.3)') + ';background:' + (on ? 'rgba(255,213,74,.25)' : 'rgba(255,255,255,.1)') + ';color:#fff;font:600 13px Fredoka,sans-serif;pointer-events:auto;cursor:pointer;line-height:1.25">'
+      + '<div style="font-size:20px">' + C.icon + '</div>' + C.name + (isTouch ? '' : '<div style="font-size:11px;opacity:.7">' + kl[C.key] + '</div>') + '</button>';
+  }).join('');
+  clsPick.querySelectorAll('button').forEach(b => { const h = e => { e.preventDefault(); e.stopPropagation(); clsChoose(b.dataset.c); }; b.addEventListener('click', h); b.addEventListener('touchstart', h, { passive: false }); });
+}
+addEventListener('keydown', e => {
+  if (!CLASSES_ON || typeof desertOn !== 'function' || !desertOn() || typeof alive === 'undefined' || alive) return;
+  const c = CLS_IDS.find(k => CLASSES[k].key === e.code); if (c) clsChoose(c);
+});
+
+// ---------- utseende på de andre (bygges oppå ørkenutstyret) ----------
+const CLM = {
+  black: new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.8 }), steel: new THREE.MeshStandardMaterial({ color: 0x7a7e84, metalness: 0.5, roughness: 0.4 }),
+  green: new THREE.MeshStandardMaterial({ color: 0x3c5a2a, roughness: 0.6, emissive: 0x0a1a06 }), brown: new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.9 }),
+  white: new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: 0.8 }), red: new THREE.MeshStandardMaterial({ color: 0xc8201c, roughness: 0.7 }),
+  olive: new THREE.MeshStandardMaterial({ color: 0x5c6a38, roughness: 0.8 }), khaki: new THREE.MeshStandardMaterial({ color: 0x8a7a50, roughness: 0.95 })
+};
+function buildClassGear(cls, team) {
+  const H = HEAD[team] || HEAD.bunny, sq = team === 'squirrel', g = new THREE.Group();
+  const add = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; o.raycast = () => {}; g.add(o); return o; };
+  const vw = sq ? 0.54 : 0.64, vd = sq ? 0.4 : 0.5, vy = sq ? 0.86 : 0.82, back = -vd / 2 - 0.02, front = vd / 2 + 0.02;
+  const cross = (x, y, z, s, rotY) => { const c = new THREE.Group(); c.position.set(x, y, z); c.rotation.y = rotY || 0; g.add(c);
+    [[s, s * 0.32], [s * 0.32, s]].forEach(([w, h]) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.012), CLM.red); o.raycast = () => {}; c.add(o); });
+    const bg = new THREE.Mesh(new THREE.BoxGeometry(s * 1.25, s * 1.25, 0.008), CLM.white); bg.position.z = -0.006; bg.raycast = () => {}; c.add(bg); };
+  if (cls === 'specops') {                                    // nattkikkert på hjelmen, svart vest, kort antenne
+    add(vw + 0.03, 0.38, vd + 0.03, 0, vy, 0, CLM.black);
+    add(0.2, 0.06, 0.06, 0, H.top - 0.02, H.d / 2 + 0.06, CLM.black);
+    [-0.05, 0.05].forEach(x => { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.12, 8), CLM.black); t.rotation.x = Math.PI / 2; t.position.set(x, H.top - 0.06, H.d / 2 + 0.13); t.raycast = () => {}; g.add(t);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 10), CLM.green); lens.position.set(x, H.top - 0.06, H.d / 2 + 0.192); lens.raycast = () => {}; g.add(lens); });
+    add(0.02, 0.32, 0.02, -vw / 2 + 0.06, vy + 0.36, back + 0.04, CLM.black);
+  } else if (cls === 'engineer') {                            // verktøybelte, sekk med to raketter, skiftenøkkel
+    add(vw + 0.06, 0.08, vd + 0.06, 0, vy - 0.24, 0, CLM.brown);
+    [-0.15, 0.05, 0.2].forEach(x => add(0.08, 0.1, 0.05, x, vy - 0.27, front + 0.02, CLM.khaki));
+    add(0.36, 0.38, 0.16, 0, vy + 0.02, back - 0.08, CLM.olive);
+    [-0.09, 0.09].forEach(x => { const r = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 4), CLM.olive); r.position.set(x, vy + 0.36, back - 0.08); r.raycast = () => {}; g.add(r);
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.16, 8), CLM.khaki); tube.position.set(x, vy + 0.2, back - 0.08); tube.raycast = () => {}; g.add(tube); });
+    const wr = add(0.035, 0.3, 0.02, vw / 2 + 0.02, vy - 0.12, 0.05, CLM.steel); wr.rotation.z = 0.25;
+  } else if (cls === 'sniper') {                              // ghillie-drakt + boonie-hatt (hjelmen tas av)
+    if (typeof buildGhillie === 'function') g.add(buildGhillie(team));
+    const hat = new THREE.Mesh(new THREE.CylinderGeometry(H.w / 2 + 0.14, H.w / 2 + 0.14, 0.03, 16), CLM.khaki); hat.position.set(0, H.top - 0.06, 0); hat.raycast = () => {}; g.add(hat);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(H.w / 2 - 0.02, H.w / 2, 0.16, 16), CLM.khaki); crown.position.set(0, H.top + 0.02, 0); crown.raycast = () => {}; g.add(crown);
+    g.userData.noHelmet = true;
+  } else if (cls === 'medic') {                               // røde kors på vesten og hjelmen, hvit sanitetsveske på ryggen
+    cross(0, vy + 0.04, front + 0.01, 0.12);
+    cross(0, vy + 0.04, back - 0.01, 0.12, Math.PI);
+    [-1, 1].forEach(s => cross(s * (H.w / 2 + 0.07), H.top - 0.04, 0, 0.08, s * Math.PI / 2));
+    add(0.34, 0.28, 0.14, 0, vy - 0.02, back - 0.09, CLM.white);
+    cross(0, vy - 0.02, back - 0.165, 0.11, Math.PI);
+  }
+  return g;
+}
+function clsRefreshOthers() {
+  const on = CLASSES_ON && typeof desertOn === 'function' && desertOn();
+  if (typeof others === 'undefined') return;
+  for (const id in others) {
+    const r = others[id], b = r.body; if (!b) continue;
+    const want = on && (r.team === 'bunny' || r.team === 'squirrel') ? (r.cls || 'soldier') : '';
+    const key = want + '|' + r.team + '|' + (b.userData.dgear ? b.userData.dgear.uuid : '');
+    if (b.userData.clsKey === key) continue;
+    b.userData.clsKey = key;
+    if (b.userData.clsGear) { b.remove(b.userData.clsGear); b.userData.clsGear = null; }
+    if (b.userData.dgear) b.userData.dgear.children.forEach((c, i) => { if (i < 4) c.visible = true; });
+    if (!want || want === 'soldier') continue;
+    const gg = buildClassGear(want, r.team); b.add(gg); b.userData.clsGear = gg;
+    if (gg.userData.noHelmet && b.userData.dgear) b.userData.dgear.children.forEach((c, i) => { if (i < 4) c.visible = false; });   // snikskytteren: hjelm + briller av
+  }
+}
+
+// ---------- hver ramme ----------
+(function clsLoop() {
+  requestAnimationFrame(clsLoop);
+  const dz = CLASSES_ON && typeof desertOn === 'function' && desertOn();
+  if (dz && typeof alive !== 'undefined' && !alive) { clsPickDraw(false); clsPick.style.display = 'block'; } else clsPick.style.display = 'none';
+  if (clsToastT > 0) { clsToastT -= 1 / 60; if (clsToastT <= 0) clsToastEl.style.display = 'none'; }
+  if ((clsLoop.n = (clsLoop.n || 0) + 1) % 20 === 0) try { clsRefreshOthers(); } catch (e) {}
+})();

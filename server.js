@@ -1171,7 +1171,7 @@ function spawnFor(team) {
 
 function publicPlayer(p) {
   return { id: p.id, name: p.name, team: p.team, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.alive, kills: p.kills, deaths: p.deaths,
-    level: p.level || 1, wear: p.wear || [], skins: p.skins || {} };   // [NY] nivå, utstyr og våpen-skins
+    level: p.level || 1, wear: p.wear || [], skins: p.skins || {}, cls: clsOf(p) };   // [NY] nivå, utstyr og våpen-skins, klasse
 }
 // [NY] Nivå og utstyr kommer fra spilleren (lagret i nettleseren). Bare lovlige verdier slipper gjennom.
 const GEAR_IDS = ['shades', 'cap', 'pirate', 'goldband', 'mask', 'viking', 'tophat', 'crown', 'halo', 'goldfur', 'dinohat', 'sharkhat', 'unihat', 'froggles', 'duckhat', 'kit', 'nobelt', 'norway', 'nor10', 'nor9', 'nor20'];
@@ -1253,6 +1253,7 @@ function killByWorld(t, who, weapon) {
 
 function respawn(p) {
   leaveVehicle(p);                                   // [NY]
+  if (p.clsNext) { p.cls = p.clsNext; p.clsNext = null; io.emit('pcls', { id: p.id, cls: p.cls }); }   // [NY] ny klasse gjelder fra nå
   const sp = cqSpawnAt(p) || spawnFor(p.team);         // [NY] Erobring: start ved et punkt laget ditt eier
   if (mapName === 'pirate' && !p.isBot) io.to(p.id).emit('ships', shipPacket());   // [NY] skipenes plass akkurat nå
   p.nades = hordeMap() ? FARM_NADES : NADES_PER_LIFE;      // [NY] 10 granater på kyllingfarmen
@@ -4912,3 +4913,24 @@ io.on('connection', socket => {
     const c = want[0]; return [c.x + (Math.random() - 0.5) * c.r, c.z + (Math.random() - 0.5) * c.r];
   };
 }
+
+
+// ===================================================================
+// [NY] KLASSER (ørkenkartene): soldier / specops / engineer / sniper / medic. Spilleren velger når hen er død
+// (eller første gang); ny klasse gjelder fra neste start. Robotene: snikskyttere ser ut som snikskyttere (steg 6: alle klasser).
+// Klient: classes.js. ANGRE: CLASSES = false
+// ===================================================================
+var CLASSES = true, CLS_IDS = ['soldier', 'specops', 'engineer', 'sniper', 'medic'];
+function clsOf(p) { return p.cls || (p.isBot && p.dw === 'sniper50' ? 'sniper' : 'soldier'); }
+io.on('connection', socket => {
+  socket.on('cls', d => {
+    const p = players[socket.id]; if (!p || !CLASSES || !d || !CLS_IDS.includes(d.cls)) return;
+    if (!p.cls || !p.alive) { p.cls = d.cls; p.clsNext = null; io.emit('pcls', { id: p.id, cls: p.cls }); }   // første gang / død: med en gang
+    else p.clsNext = d.cls;
+  });
+});
+setInterval(() => {
+  if (!CLASSES || mapName !== 'desert') return;
+  const m = {}; for (const id in players) m[id] = clsOf(players[id]);
+  io.emit('pclsAll', m);
+}, 3000);
