@@ -204,8 +204,9 @@ function ghGunStrips(team, layer, kind) {
   return jgMergeGroup(g);   // [NY] ytelse
 }
 function refreshGhillieGun() {
-  const on = GHILLIE_GUN && typeof currentMap !== 'undefined' && currentMap === 'jungle';
-  const j50 = typeof jg50 !== 'undefined' && jg50;               // [NY] .50 i jungelen: fillene på .50-modellen i stedet
+  const dsn = typeof desertOn === 'function' && desertOn() && typeof CLASSES_ON !== 'undefined' && CLASSES_ON;   // [NY] ørkenen: snikskytter-klassen har ghillie på .50
+  const on = GHILLIE_GUN && typeof currentMap !== 'undefined' && (currentMap === 'jungle' || (dsn && myClass === 'sniper'));
+  const j50 = (typeof jg50 !== 'undefined' && jg50) || dsn;      // [NY] .50 i jungelen: fillene på .50-modellen i stedet
   const own = j50 ? DW_VIEW.sniper50 : (typeof sniperView !== 'undefined' ? sniperView : null);
   if (own) {
     if (on && !own.userData.gh) { own.userData.gh = j50 ? ghGunStrips('b50', 2, 50) : ghGunStrips(myTeam || 'bunny', 2); own.add(own.userData.gh); }
@@ -214,8 +215,9 @@ function refreshGhillieGun() {
   for (const id in others) {
     const r = others[id], hs = j50 ? r.dwHeld && r.dwHeld.sniper50 : r.heldSniper;
     if (!hs) continue;
-    if (on && !hs.userData.gh) { hs.userData.gh = j50 ? ghGunStrips('b50', 0, 50) : ghGunStrips(r.team === 'squirrel' ? 'squirrel' : 'bunny', 0); hs.add(hs.userData.gh); }
-    if (hs.userData.gh) hs.userData.gh.visible = on;
+    const onR = GHILLIE_GUN && (currentMap === 'jungle' || (dsn && r.cls === 'sniper'));
+    if (onR && !hs.userData.gh) { hs.userData.gh = j50 ? ghGunStrips('b50', 0, 50) : ghGunStrips(r.team === 'squirrel' ? 'squirrel' : 'bunny', 0); hs.add(hs.userData.gh); }
+    if (hs.userData.gh) hs.userData.gh.visible = onR;
   }
 }
 if (GHILLIE_GUN && typeof renderFrame === 'function') {
@@ -244,7 +246,8 @@ function ghArmStrips(from, to, n) {
 }
 function refreshGhillieArms() {
   if (typeof arms === 'undefined' || !arms.userData.R) return;
-  const on = GHILLIE_ARMS && typeof currentMap !== 'undefined' && currentMap === 'jungle' && typeof weapon !== 'undefined' && weapon === sniperW;
+  const dsn = typeof desertOn === 'function' && desertOn() && typeof CLASSES_ON !== 'undefined' && CLASSES_ON && myClass === 'sniper';   // [NY] snikskytter-klassen i ørkenen
+  const on = GHILLIE_ARMS && typeof currentMap !== 'undefined' && (currentMap === 'jungle' || dsn) && typeof weapon !== 'undefined' && weapon === sniperW;
   if (on && !ghArms) {                                         // samme linjer som underarmene i buildArms (game.js)
     ghArms = { R: ghArmStrips([0.01, -0.11, 0.15], [0.14, -0.34, 0.48], 70), L: ghArmStrips([-0.02, -0.07, -0.17], [-0.27, -0.33, 0.16], 70) };
     arms.userData.R.add(ghArms.R); arms.userData.L.add(ghArms.L);

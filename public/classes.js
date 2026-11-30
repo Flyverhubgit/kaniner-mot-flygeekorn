@@ -96,7 +96,9 @@ const CLM = {
   black: new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.8 }), steel: new THREE.MeshStandardMaterial({ color: 0x7a7e84, metalness: 0.5, roughness: 0.4 }),
   green: new THREE.MeshStandardMaterial({ color: 0x3c5a2a, roughness: 0.6, emissive: 0x0a1a06 }), brown: new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.9 }),
   white: new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: 0.8 }), red: new THREE.MeshStandardMaterial({ color: 0xc8201c, roughness: 0.7 }),
-  olive: new THREE.MeshStandardMaterial({ color: 0x5c6a38, roughness: 0.8 }), khaki: new THREE.MeshStandardMaterial({ color: 0x8a7a50, roughness: 0.95 })
+  olive: new THREE.MeshStandardMaterial({ color: 0x5c6a38, roughness: 0.8 }), khaki: new THREE.MeshStandardMaterial({ color: 0x8a7a50, roughness: 0.95 }),
+  sand: new THREE.MeshStandardMaterial({ color: 0xd2bd8c, roughness: 0.95 }), muff: new THREE.MeshStandardMaterial({ color: 0x3e4a2c, roughness: 0.6 }),
+  shemagh: new THREE.MeshStandardMaterial({ color: 0xc9b48a, roughness: 1, map: (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.fillStyle = '#e8dcc0'; x.fillRect(0, 0, 32, 32); x.fillStyle = '#6a5a3a'; for (let i = 0; i < 32; i += 8) { x.fillRect(i, 0, 2, 32); x.fillRect(0, i, 32, 2); } return new THREE.CanvasTexture(c); })() })
 };
 function buildClassGear(cls, team) {
   const H = HEAD[team] || HEAD.bunny, sq = team === 'squirrel', g = new THREE.Group();
@@ -105,28 +107,62 @@ function buildClassGear(cls, team) {
   const cross = (x, y, z, s, rotY) => { const c = new THREE.Group(); c.position.set(x, y, z); c.rotation.y = rotY || 0; g.add(c);
     [[s, s * 0.32], [s * 0.32, s]].forEach(([w, h]) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.012), CLM.red); o.raycast = () => {}; c.add(o); });
     const bg = new THREE.Mesh(new THREE.BoxGeometry(s * 1.25, s * 1.25, 0.008), CLM.white); bg.position.z = -0.006; bg.raycast = () => {}; c.add(bg); };
-  if (cls === 'specops') {                                    // nattkikkert på hjelmen, svart vest, kort antenne
+  const helmet = (mat) => {                                    // hjelm i en egen farge (den vanlige tas av)
+    add(H.w + 0.1, 0.2, H.d + 0.1, 0, H.top - 0.04, 0, mat); add(H.w + 0.16, 0.04, H.d + 0.16, 0, H.top - 0.13, 0, mat); g.userData.noHelmet = true;
+  };
+  if (cls === 'soldier') {                                    // [NY] ørkencaps med nakkeduk + sjal (shemagh) rundt halsen
+    add(H.w + 0.06, 0.16, H.d + 0.06, 0, H.top - 0.06, 0, CLM.sand);
+    add(H.w * 0.7, 0.025, 0.16, 0, H.top - 0.13, H.d / 2 + 0.1, CLM.sand);                // skyggen foran
+    add(H.w + 0.08, 0.24, 0.025, 0, H.top - 0.25, -H.d / 2 - 0.04, CLM.sand);             // nakkeduken bak
+    [-1, 1].forEach(sx => add(0.025, 0.24, H.d * 0.55, sx * (H.w / 2 + 0.04), H.top - 0.25, -H.d * 0.2, CLM.sand));
+    const ny = H.top - 0.5;
+    add(H.w * 0.95, 0.09, H.d * 0.95, 0, ny, 0, CLM.shemagh); add(H.w * 0.9, 0.04, H.d * 0.9, 0, ny + 0.06, 0, CLM.sand);
+    add(0.16, 0.18, 0.04, 0.06, ny - 0.1, H.d * 0.45, CLM.shemagh);                       // flik som henger ned foran
+    g.userData.noHelmet = true;
+  } else if (cls === 'specops') {                                    // nattkikkert på hjelmen, svart vest, kort antenne
     add(vw + 0.03, 0.38, vd + 0.03, 0, vy, 0, CLM.black);
     add(0.2, 0.06, 0.06, 0, H.top - 0.02, H.d / 2 + 0.06, CLM.black);
     [-0.05, 0.05].forEach(x => { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.12, 8), CLM.black); t.rotation.x = Math.PI / 2; t.position.set(x, H.top - 0.06, H.d / 2 + 0.13); t.raycast = () => {}; g.add(t);
       const lens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 10), CLM.green); lens.position.set(x, H.top - 0.06, H.d / 2 + 0.192); lens.raycast = () => {}; g.add(lens); });
     add(0.02, 0.32, 0.02, -vw / 2 + 0.06, vy + 0.36, back + 0.04, CLM.black);
-  } else if (cls === 'engineer') {                            // verktøybelte, sekk med to raketter, skiftenøkkel
+    const hb = H.top - 0.5, mw = H.w + 0.05, md = H.d + 0.05;      // [NY] svart finlandshette: hele hodet, bare en åpning for øynene
+    add(mw, H.eyeY - 0.05 - hb, md, 0, (hb + H.eyeY - 0.05) / 2, 0, CLM.black);
+    add(mw, H.top - 0.08 - (H.eyeY + 0.06), md, 0, (H.top - 0.08 + H.eyeY + 0.06) / 2, 0, CLM.black);
+    [-1, 1].forEach(sx => add(0.06, 0.13, md, sx * (mw / 2 - 0.03), H.eyeY, 0, CLM.black));   // sidene mellom øynene og ørene
+    add(0.06, 0.13, 0.04, 0, H.eyeY, md / 2 - 0.02, CLM.black);                                // over nesa
+  } else if (cls === 'engineer') {                            // verktøybelte, sekk med to raketter, skiftenøkkel, store hørselvern
+    [-1, 1].forEach(sx => {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.08, 14), CLM.muff); cup.rotation.z = Math.PI / 2; cup.position.set(sx * (H.w / 2 + 0.08), H.eyeY - 0.02, -0.01); cup.raycast = () => {}; g.add(cup);
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.03, 14), CLM.black); pad.rotation.z = Math.PI / 2; pad.position.set(sx * (H.w / 2 + 0.035), H.eyeY - 0.02, -0.01); pad.raycast = () => {}; g.add(pad);
+      add(0.03, H.top + 0.02 - H.eyeY, 0.04, sx * (H.w / 2 + 0.09), (H.top + 0.02 + H.eyeY) / 2 + 0.05, -0.01, CLM.muff);   // bøylen opp
+    });
+    add(H.w + 0.22, 0.03, 0.04, 0, H.top + 0.08, -0.01, CLM.muff);
     add(vw + 0.06, 0.08, vd + 0.06, 0, vy - 0.24, 0, CLM.brown);
     [-0.15, 0.05, 0.2].forEach(x => add(0.08, 0.1, 0.05, x, vy - 0.27, front + 0.02, CLM.khaki));
     add(0.36, 0.38, 0.16, 0, vy + 0.02, back - 0.08, CLM.olive);
     [-0.09, 0.09].forEach(x => { const r = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 4), CLM.olive); r.position.set(x, vy + 0.36, back - 0.08); r.raycast = () => {}; g.add(r);
       const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.16, 8), CLM.khaki); tube.position.set(x, vy + 0.2, back - 0.08); tube.raycast = () => {}; g.add(tube); });
     const wr = add(0.035, 0.3, 0.02, vw / 2 + 0.02, vy - 0.12, 0.05, CLM.steel); wr.rotation.z = 0.25;
-  } else if (cls === 'sniper') {                              // ghillie-drakt + boonie-hatt (hjelmen tas av)
-    if (typeof buildGhillie === 'function') g.add(buildGhillie(team));
-    const hat = new THREE.Mesh(new THREE.CylinderGeometry(H.w / 2 + 0.14, H.w / 2 + 0.14, 0.03, 16), CLM.khaki); hat.position.set(0, H.top - 0.06, 0); hat.raycast = () => {}; g.add(hat);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(H.w / 2 - 0.02, H.w / 2, 0.16, 16), CLM.khaki); crown.position.set(0, H.top + 0.02, 0); crown.raycast = () => {}; g.add(crown);
+  } else if (cls === 'sniper') {                              // [NY] SUPER-ghillie: tre lag filler + løvklumper, ser ut som en busk (hjelmen tas av)
+    if (typeof buildGhillie === 'function') {
+      g.add(buildGhillie(team));
+      [[1.2, 1.03, 1.2, 0.6], [1.42, 0.94, 1.42, 1.3], [1.6, 0.7, 1.6, 2.1]].forEach(([sx, sy, sz, ry]) => { const c = buildGhillie(team); c.scale.set(sx, sy, sz); c.rotation.y = ry; g.add(c); });
+      const mats = typeof ghMats !== 'undefined' && ghMats ? ghMats : [CLM.olive];
+      let seed = 77; const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      const lump = new THREE.IcosahedronGeometry(1, 0);
+      for (let i = 0; i < 46; i++) {                          // løvklumper på hodet, skuldrene og ryggen
+        const a = R() * Math.PI * 2, hi = R() < 0.45, rr = hi ? H.w * 0.55 : vw * 0.62, y = hi ? H.top - 0.1 + R() * 0.25 : 0.55 + R() * 0.6;
+        const m = new THREE.Mesh(lump, mats[Math.floor(R() * mats.length)]); m.position.set(Math.cos(a) * rr, y, Math.sin(a) * rr * (hi ? 1 : 0.85));
+        const sc = 0.07 + R() * 0.08; m.scale.set(sc * 1.4, sc, sc * 1.2); m.rotation.set(R() * 3, R() * 3, R() * 3); m.raycast = () => {}; g.add(m);
+      }
+    }
     g.userData.noHelmet = true;
-  } else if (cls === 'medic') {                               // røde kors på vesten og hjelmen, hvit sanitetsveske på ryggen
+  } else if (cls === 'medic') {                               // [NY] hvit hjelm med stort rødt kors, røde kors på vesten, hvit sanitetsveske på ryggen
+    helmet(CLM.white);
+    cross(0, H.top - 0.02, H.d / 2 + 0.065, 0.12);
     cross(0, vy + 0.04, front + 0.01, 0.12);
     cross(0, vy + 0.04, back - 0.01, 0.12, Math.PI);
-    [-1, 1].forEach(s => cross(s * (H.w / 2 + 0.07), H.top - 0.04, 0, 0.08, s * Math.PI / 2));
+    [-1, 1].forEach(s => cross(s * (H.w / 2 + 0.065), H.top - 0.04, 0, 0.1, s * Math.PI / 2));
     add(0.34, 0.28, 0.14, 0, vy - 0.02, back - 0.09, CLM.white);
     cross(0, vy - 0.02, back - 0.165, 0.11, Math.PI);
   }
@@ -143,7 +179,7 @@ function clsRefreshOthers() {
     b.userData.clsKey = key;
     if (b.userData.clsGear) { b.remove(b.userData.clsGear); b.userData.clsGear = null; }
     if (b.userData.dgear) b.userData.dgear.children.forEach((c, i) => { if (i < 4) c.visible = true; });
-    if (!want || want === 'soldier') continue;
+    if (!want) continue;
     const gg = buildClassGear(want, r.team); b.add(gg); b.userData.clsGear = gg;
     if (gg.userData.noHelmet && b.userData.dgear) b.userData.dgear.children.forEach((c, i) => { if (i < 4) c.visible = false; });   // snikskytteren: hjelm + briller av
   }
