@@ -10,7 +10,7 @@
 const CLASSES_ON = true;
 const CLASSES = {
   soldier:  { name: 'Soldat',         icon: '🪖', key: 'KeyQ', w: ['c7', 'minimi', 'mg42', 'pistol'] },
-  specops:  { name: 'Spesialstyrker', icon: '🥷', key: 'KeyW', w: ['c7', 'pistol'] },
+  specops:  { name: 'Spesialstyrker', icon: '🥷', key: 'KeyW', w: ['c7', 'pistol'] },   // c7 = karabinen (steg 2: kortere, lyddemper, rødpunkt)
   engineer: { name: 'Ingeniør',       icon: '🔧', key: 'KeyE', w: ['c7', 'pistol', 'rpg', 'bazooka'] },
   sniper:   { name: 'Snikskytter',    icon: '🎯', key: 'KeyR', w: ['sniper50', 'pistol'] },
   medic:    { name: 'Sanitet',        icon: '⛑️', key: 'KeyT', w: ['c7', 'pistol'] }
@@ -25,6 +25,7 @@ function clsAllowed(id) { return !clsOn() || CLASSES[myClass].w.includes(id); }
 // Bytt til klassens våpen (rekkefølgen for musehjul/telefon-knappen også)
 function clsApplyLoadout() {
   if (!clsOn()) return;
+  akW.fireDelay = myClass === 'specops' ? SPEC_FIRE : 0.09;        // [NY] karabinen skyter litt fortere
   const C = CLASSES[myClass], list = [];
   C.w.forEach(id => { const o = clsWeaponObj(id); if (o && !list.includes(o)) list.push(o); });
   WEAPON_ORDER.length = 0; list.forEach(w => WEAPON_ORDER.push(w));
@@ -56,11 +57,13 @@ if (typeof setDesertWeapons === 'function') {
 }
 
 // ---------- serveren ----------
-socket.on('respawn', () => { myClass = myClassNext; clsApplyLoadout(); });
-socket.on('welcome', () => { socket.emit('cls', { cls: myClassNext }); });
+socket.on('respawn', () => { myClass = myClassNext; clsApplyLoadout(); if (typeof c4Left !== 'undefined' && clsOn()) c4Left = myClass === 'specops' ? SPEC_C4 : 2; });
+socket.on('welcome', () => { clsConfirmed = false; socket.emit('cls', { cls: myClassNext }); });
+let clsConfirmed = false;                                        // [NY] serveren har fått klassen vår (sendes på nytt til den svarer)
+socket.on('pclsAck', d => { clsConfirmed = true; if (d && CLASSES[d.cls] && d.cls !== myClass) { myClass = d.cls; clsApplyLoadout(); } });
 socket.on('pcls', d => {
   if (!d) return;
-  if (d.id === myId) { myClass = CLASSES[d.cls] ? d.cls : 'soldier'; clsApplyLoadout(); return; }
+  if (d.id === myId) { clsConfirmed = true; myClass = CLASSES[d.cls] ? d.cls : 'soldier'; clsApplyLoadout(); if (typeof c4Left !== 'undefined' && clsOn()) c4Left = myClass === 'specops' ? SPEC_C4 : 2; return; }
   if (typeof others !== 'undefined' && others[d.id]) others[d.id].cls = d.cls;
 });
 socket.on('pclsAll', m => { if (!m || typeof others === 'undefined') return; for (const id in m) if (others[id]) others[id].cls = m[id]; });   // alle klassene, hvert 3. sek
@@ -198,4 +201,52 @@ function clsRefreshOthers() {
   if (dz && typeof alive !== 'undefined' && !alive) { clsPickDraw(false); clsPick.style.display = 'block'; } else clsPick.style.display = 'none';
   if (clsToastT > 0) { clsToastT -= 1 / 60; if (clsToastT <= 0) clsToastEl.style.display = 'none'; }
   if ((clsLoop.n = (clsLoop.n || 0) + 1) % 20 === 0) try { clsRefreshOthers(); } catch (e) {}
+  if (CLASSES_ON && !clsConfirmed && typeof joined !== 'undefined' && joined && clsLoop.n % 90 === 0) socket.emit('cls', { cls: myClassNext });
 })();
+
+// ===================================================================
+//  STEG 2: SPESIALSTYRKER 🥷 – karabin (kortere C7 med fast lyddemper og rødpunktsikte, skyter fortere,
+//  ingen 3x kikkert: høyre mus = sikte gjennom rødpunktet), 4 C4, stille fottrinn (bottene hører deg bare på nært hold).
+// ===================================================================
+const SPEC_FIRE = 0.075, SPEC_C4 = 4;
+function specOn() { return clsOn() && myClass === 'specops'; }
+function buildCarbine() {                     // svart, kort karabin: lyddemper, rødpunkt, vinkelgrep, lys på siden, kort kolbe
+  const g = new THREE.Group(), red = new THREE.MeshBasicMaterial({ color: 0xff2020 });
+  dwBox(g, 0.055, 0.075, 0.3, 0, 0, -0.01, DW_BLACK);                // kasse
+  dwBox(g, 0.062, 0.062, 0.15, 0, 0, -0.23, DW_GREY);                // kort håndbeskyttelse
+  dwCyl(g, 0.012, 0.06, 0, 0.012, -0.33, DW_BLACK);                  // kort løp
+  dwCyl(g, 0.024, 0.2, 0, 0.012, -0.46, DW_BLACK, 12);               // lyddemperen
+  dwBox(g, 0.02, 0.012, 0.3, 0, 0.044, -0.1, DW_GREY);               // skinne
+  dwBox(g, 0.04, 0.02, 0.06, 0, 0.056, -0.07, DW_BLACK);             // rødpunkt: fot
+  dwBox(g, 0.008, 0.05, 0.045, -0.02, 0.086, -0.07, DW_BLACK); dwBox(g, 0.008, 0.05, 0.045, 0.02, 0.086, -0.07, DW_BLACK);   // sidene
+  dwBox(g, 0.048, 0.008, 0.045, 0, 0.112, -0.07, DW_BLACK);          // taket
+  const glass = dwBox(g, 0.032, 0.042, 0.004, 0, 0.086, -0.092, DW_GLASS); glass.material = glass.material.clone(); glass.material.transparent = true; glass.material.opacity = 0.35;
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0025, 6, 4), red); dot.position.set(0, 0.083, -0.09); g.add(dot);   // selve prikken (midt i siktelinja)
+  dwBox(g, 0.03, 0.06, 0.03, 0, -0.06, -0.22, DW_BLACK, -0.15);      // vinkelgrep foran
+  dwBox(g, 0.02, 0.025, 0.06, 0.04, 0.0, -0.24, DW_TAN);             // lys/laser på siden
+  dwBox(g, 0.035, 0.11, 0.06, 0, -0.09, -0.06, DW_BLACK, 0.25).userData.mag = true;   // magasin
+  dwBox(g, 0.035, 0.08, 0.045, 0, -0.08, 0.1, DW_BLACK, -0.3);       // grep
+  dwBox(g, 0.04, 0.055, 0.15, 0, -0.012, 0.22, DW_BLACK);            // kort, sammenskjøvet kolbe
+  return g;
+}
+if (typeof DW_VIEW !== 'undefined') { DW_VIEW.carbine = dwFP(buildCarbine()); DW_BUILD.carbine = buildCarbine; DW_NAMES.carbine = 'KARABIN'; }
+if (typeof desertWeaponView === 'function') {
+  const desertWeaponViewCls = desertWeaponView;
+  desertWeaponView = function () {
+    const r = desertWeaponViewCls.apply(this, arguments);
+    if (DW_VIEW.carbine) { const on = specOn() && DW_VIEW.c7.visible; DW_VIEW.carbine.visible = on; if (on) DW_VIEW.c7.visible = false; }
+    return r;
+  };
+}
+if (typeof canScope === 'function') {                                // ingen 3x kikkert på karabinen (rødpunkt via sikting i stedet)
+  const canScopeCls = canScope;
+  canScope = function () { if (specOn() && weapon === akW && !(typeof dvBusy === 'function' && dvBusy())) return false; return canScopeCls.apply(this, arguments); };
+}
+if (typeof c7Quiet === 'function') {                                 // lyddemperen er alltid på
+  const c7QuietCls = c7Quiet;
+  c7Quiet = function () { return (specOn() && weapon === akW) || c7QuietCls.apply(this, arguments); };
+}
+if (typeof desertHudName === 'function') {
+  const desertHudNameCls = desertHudName;
+  desertHudName = function () { return specOn() && weapon === akW ? 'KARABIN ' : desertHudNameCls.apply(this, arguments); };
+}

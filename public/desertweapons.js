@@ -219,7 +219,8 @@ function updateDesertHeld() {
     const r = others[id];
     if (!r.body || !r.body.userData.gun) continue;
     if (!on) { if (r.dwHeld) Object.values(r.dwHeld).forEach(m => { m.visible = false; }); continue; }
-    const H = dwHeldFor(r), want = r.alive !== false ? DW_HELD_CODE[r.weapon || 0] : null;
+    const H = dwHeldFor(r); let want = r.alive !== false ? DW_HELD_CODE[r.weapon || 0] : null;
+    if (want === 'c7' && r.cls === 'specops' && H.carbine) want = 'carbine';   // [NY] spesialstyrkene har karabin
     Object.keys(H).forEach(k => { H[k].visible = k === want; });
     r.body.userData.gun.visible = false;               // ikke AK-en
     if (r.heldSniper) r.heldSniper.visible = false;    // ikke gulrot/nøtt-geværet

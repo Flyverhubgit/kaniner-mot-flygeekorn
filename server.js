@@ -1258,7 +1258,7 @@ function respawn(p) {
   if (mapName === 'pirate' && !p.isBot) io.to(p.id).emit('ships', shipPacket());   // [NY] skipenes plass akkurat nå
   p.nades = hordeMap() ? FARM_NADES : NADES_PER_LIFE;      // [NY] 10 granater på kyllingfarmen
   p.rockets = hordeMap() ? FARM_ROCKETS : mapName === 'desert' ? DESERT_ROCKETS : ROCKETS_PER_LIFE;   // [NY] ørkenen: 3 (RPG + bazooka til sammen)
-  p.smokes = DESERT_SMOKES; p.c4n = DESERT_C4;               // [NY] ørkenen: røykgranater og klebeladninger per liv
+  p.smokes = DESERT_SMOKES; p.c4n = clsOf(p) === 'specops' ? 4 : DESERT_C4;   // [NY] ørkenen: røykgranater og klebeladninger per liv (spesialstyrker: 4 C4)
   p.protectedUntil = Date.now() + SPAWN_PROTECT_MS;
   p.hp = MAX_HP;
   p.alive = true;
@@ -1836,7 +1836,7 @@ io.on('connection', socket => {
     const p = players[socket.id];
     if (!p || !p.alive || mapName !== 'desert' || p.vehicle || !d || typeof d.id !== 'string' || d.id.length > 40 || !Array.isArray(d.p) || !Array.isArray(d.v)) return;
     if ((p.smokes === undefined ? DESERT_SMOKES : p.smokes) <= 0) return;
-    const pos = d.p.map(q => num(q, -250, 250)), vel = d.v.map(q => num(q, -40, 40));
+    const pos = d.p.map(q => num(q, -520, 520)), vel = d.v.map(q => num(q, -40, 40));
     if (pos.includes(null) || vel.includes(null)) return;
     p.smokes = (p.smokes === undefined ? DESERT_SMOKES : p.smokes) - 1;
     p.pending[d.id] = 'smoke';
@@ -1846,7 +1846,7 @@ io.on('connection', socket => {
     const p = players[socket.id];
     if (!p || !d || p.pending[d.id] !== 'smoke' || !Array.isArray(d.p)) return;
     delete p.pending[d.id];
-    const pos = d.p.map(q => num(q, -250, 250));
+    const pos = d.p.map(q => num(q, -520, 520));
     if (pos.includes(null)) return;
     smokes = smokes.filter(c => c.until > Date.now());
     smokes.push({ x: pos[0], y: pos[1] + 1.5, z: pos[2], until: Date.now() + SMOKE_MS });
@@ -1857,7 +1857,7 @@ io.on('connection', socket => {
     const p = players[socket.id];
     if (!p || !p.alive || mapName !== 'desert' || p.vehicle || !d || typeof d.id !== 'string' || d.id.length > 40 || !Array.isArray(d.p) || !Array.isArray(d.v)) return;
     if ((p.c4n === undefined ? DESERT_C4 : p.c4n) <= 0) return;
-    const pos = d.p.map(q => num(q, -250, 250)), vel = d.v.map(q => num(q, -40, 40));
+    const pos = d.p.map(q => num(q, -520, 520)), vel = d.v.map(q => num(q, -40, 40));
     if (pos.includes(null) || vel.includes(null)) return;
     p.c4n = (p.c4n === undefined ? DESERT_C4 : p.c4n) - 1;
     if (!p.c4list) p.c4list = [];
@@ -1868,7 +1868,7 @@ io.on('connection', socket => {
   socket.on('c4Stick', d => {
     const p = players[socket.id], c = d && p && p.c4list && p.c4list.find(q => q.id === d.id);
     if (!c || !Array.isArray(d.p)) return;
-    const pos = d.p.map(q => num(q, -250, 250));
+    const pos = d.p.map(q => num(q, -520, 520));
     if (pos.includes(null)) return;
     c.x = pos[0]; c.y = pos[1]; c.z = pos[2];
     c.veh = Number.isInteger(d.veh) && dvList[d.veh] ? d.veh : -1;
@@ -4238,7 +4238,7 @@ function noiseAdd(x, z, team, r, who) {
   const ioEmitSquad = io.emit.bind(io);                          // robotenes skudd lager lyd
   io.emit = function (ev, d) { try { if (ev === 'shot' && d && players[d.id]) { const p = players[d.id]; noiseAdd(p.x, p.z, p.team, NOISE_SHOT, p); } } catch (e) {} return ioEmitSquad.apply(this, arguments); };
 }
-io.on('connection', socket => { socket.on('shot', () => { const p = players[socket.id]; if (p && p.alive) noiseAdd(p.x, p.z, p.team, NOISE_SHOT, p); }); });   // menneskers skudd
+io.on('connection', socket => { socket.on('shot', d => { const p = players[socket.id]; if (p && p.alive) noiseAdd(p.x, p.z, p.team, d && d.w === 'c7s' ? NOISE_SHOT * 0.3 : NOISE_SHOT, p); }); });   // menneskers skudd ([NY] lyddemper: hørs bare på nært hold)
 function squadOf(b) { return b.squad && squads.get(b.squad); }
 function squadJoin(b) {                                          // bli med i nærmeste tropp med plass, ellers lag en ny
   let best = null, bd = 90;
@@ -4303,7 +4303,7 @@ setInterval(() => {                                              // hver halve s
     if (p._nx !== undefined) {
       const sp = Math.hypot(p.x - p._nx, p.z - p._nz) / 0.5;
       const jg = mapName === 'jungle', loud = jg ? !JGM.masked(p.x, p.z) && !JGM.inRiver(p.x, p.z) : true;   // andre baner: fottrinn høres overalt (litt kortere)
-      if (!p.crouch && sp > 0.8 && loud) noiseAdd(p.x, p.z, p.team, sp > 4.5 ? (jg ? NOISE_RUN : 14) : (jg ? NOISE_WALK : 5), p);
+      if (!p.crouch && sp > 0.8 && loud) noiseAdd(p.x, p.z, p.team, (sp > 4.5 ? (jg ? NOISE_RUN : 14) : (jg ? NOISE_WALK : 5)) * (clsOf(p) === 'specops' ? 0.4 : 1), p);   // [NY] spesialstyrker: stille fottrinn
     }
     p._nx = p.x; p._nz = p.z;
     if (p.isBot && p.target) { const q = squadOf(p), t = players[p.target]; if (q && t) q.contact = { x: t.x, z: t.z, t: now }; if (t) intelSet(p.team, t); }   // kontakt: si fra til troppen ([NY] og laget)
@@ -4925,8 +4925,9 @@ function clsOf(p) { return p.cls || (p.isBot && p.dw === 'sniper50' ? 'sniper' :
 io.on('connection', socket => {
   socket.on('cls', d => {
     const p = players[socket.id]; if (!p || !CLASSES || !d || !CLS_IDS.includes(d.cls)) return;
-    if (!p.cls || !p.alive) { p.cls = d.cls; p.clsNext = null; io.emit('pcls', { id: p.id, cls: p.cls }); }   // første gang / død: med en gang
+    if (!p.cls || !p.alive) { p.cls = d.cls; p.clsNext = null; io.emit('pcls', { id: p.id, cls: p.cls }); if (p.alive && p.c4n === undefined) p.c4n = p.cls === 'specops' ? 4 : DESERT_C4; }   // første gang / død: med en gang
     else p.clsNext = d.cls;
+    socket.emit('pclsAck', { cls: p.cls, next: p.clsNext || null });   // [NY] svar alltid (klienten slutter å sende)
   });
 });
 setInterval(() => {

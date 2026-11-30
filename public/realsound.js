@@ -194,7 +194,7 @@ if (RS_STEPS && typeof finSteps === 'function') {
     finStepT = 0.36;
     const keep = rsAt; rsAt = null;                    // egne fottrinn: ikke 3D
     const was = RS_SKIP[currentMap]; RS_SKIP[currentMap] = 0;   // fottrinn også på kart med gamle våpenlyder
-    rsPlay('step_' + surf, crouching ? 0.12 : 0.3, surf === 'sand' ? 0.85 : 1);
+    rsPlay('step_' + surf, crouching ? 0.12 : (typeof specOn === 'function' && specOn() ? 0.15 : 0.3), surf === 'sand' ? 0.85 : 1);   // [NY] spesialstyrker: stille
     RS_SKIP[currentMap] = was; rsAt = keep;
   };
 }
