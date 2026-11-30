@@ -97,7 +97,7 @@ const CLM = {
   green: new THREE.MeshStandardMaterial({ color: 0x3c5a2a, roughness: 0.6, emissive: 0x0a1a06 }), brown: new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.9 }),
   white: new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: 0.8 }), red: new THREE.MeshStandardMaterial({ color: 0xc8201c, roughness: 0.7 }),
   olive: new THREE.MeshStandardMaterial({ color: 0x5c6a38, roughness: 0.8 }), khaki: new THREE.MeshStandardMaterial({ color: 0x8a7a50, roughness: 0.95 }),
-  sand: new THREE.MeshStandardMaterial({ color: 0xd2bd8c, roughness: 0.95 }), muff: new THREE.MeshStandardMaterial({ color: 0x3e4a2c, roughness: 0.6 }),
+  sand: new THREE.MeshStandardMaterial({ color: 0xd2bd8c, roughness: 0.95 }), sand2: new THREE.MeshStandardMaterial({ color: 0xd2bd8c, roughness: 0.95, side: THREE.DoubleSide }), muff: new THREE.MeshStandardMaterial({ color: 0x3e4a2c, roughness: 0.6 }),
   shemagh: new THREE.MeshStandardMaterial({ color: 0xc9b48a, roughness: 1, map: (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.fillStyle = '#e8dcc0'; x.fillRect(0, 0, 32, 32); x.fillStyle = '#6a5a3a'; for (let i = 0; i < 32; i += 8) { x.fillRect(i, 0, 2, 32); x.fillRect(0, i, 32, 2); } return new THREE.CanvasTexture(c); })() })
 };
 function buildClassGear(cls, team) {
@@ -111,14 +111,19 @@ function buildClassGear(cls, team) {
     if (typeof roundHelmet === 'function') roundHelmet(g, H, mat); else { add(H.w + 0.1, 0.2, H.d + 0.1, 0, H.top - 0.04, 0, mat); add(H.w + 0.16, 0.04, H.d + 0.16, 0, H.top - 0.13, 0, mat); }   // [NY] rund
     g.userData.noHelmet = true;
   };
-  if (cls === 'soldier') {                                    // [NY] ørkencaps med nakkeduk + sjal (shemagh) rundt halsen
-    add(H.w + 0.06, 0.16, H.d + 0.06, 0, H.top - 0.06, 0, CLM.sand);
-    add(H.w * 0.7, 0.025, 0.16, 0, H.top - 0.13, H.d / 2 + 0.1, CLM.sand);                // skyggen foran
-    add(H.w + 0.08, 0.24, 0.025, 0, H.top - 0.25, -H.d / 2 - 0.04, CLM.sand);             // nakkeduken bak
-    [-1, 1].forEach(sx => add(0.025, 0.24, H.d * 0.55, sx * (H.w / 2 + 0.04), H.top - 0.25, -H.d * 0.2, CLM.sand));
+  if (cls === 'soldier') {                                    // [NY] rund ørkencaps med buet skygge og nakkeduk + sjal (shemagh) rundt halsen
+    const rx = H.w / 2 + 0.04, rz = H.d / 2 + 0.04, cy = H.top - 0.07;
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2), CLM.sand); crown.scale.set(rx, 0.16, rz); crown.position.set(0, cy, 0); g.add(crown);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.06, 24, 1, true), CLM.sand); band.scale.set(rx, 1, rz); band.position.set(0, cy - 0.02, 0); g.add(band);
+    const peak = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.022, 20, 1, false, -0.95, 1.9), CLM.sand);   // halvrund skygge foran (vinkel 0 = forover)
+    peak.scale.set(rx + 0.03, 1, rz + 0.14); peak.position.set(0, cy - 0.03, 0); peak.rotation.x = 0.08; g.add(peak);
+    const flap = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.12, 0.24, 20, 1, true, Math.PI - 1.45, 2.9), CLM.sand);   // nakkeduk som henger rundt bak
+    flap.material = CLM.sand2; flap.scale.set(rx + 0.01, 1, rz + 0.01); flap.position.set(0, cy - 0.15, 0); g.add(flap);
     const ny = H.top - 0.5;
-    add(H.w * 0.95, 0.09, H.d * 0.95, 0, ny, 0, CLM.shemagh); add(H.w * 0.9, 0.04, H.d * 0.9, 0, ny + 0.06, 0, CLM.sand);
-    add(0.16, 0.18, 0.04, 0.06, ny - 0.1, H.d * 0.45, CLM.shemagh);                       // flik som henger ned foran
+    const roll = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 8, 24), CLM.shemagh); roll.rotation.x = Math.PI / 2; roll.scale.set(H.w * 0.44, H.d * 0.44, 1); roll.position.set(0, ny + 0.02, 0); g.add(roll);
+    const roll2 = new THREE.Mesh(new THREE.TorusGeometry(1, 0.04, 8, 24), CLM.shemagh); roll2.rotation.x = Math.PI / 2; roll2.scale.set(H.w * 0.4, H.d * 0.4, 1); roll2.position.set(0, ny + 0.08, 0); g.add(roll2);
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.2, 8), CLM.shemagh); tail.position.set(0.07, ny - 0.1, H.d * 0.42); tail.rotation.z = 0.2; g.add(tail);   // flik foran
+    [crown, band, peak, flap, roll, roll2, tail].forEach(o => { o.castShadow = true; o.raycast = () => {}; });
     g.userData.noHelmet = true;
   } else if (cls === 'specops') {                                    // nattkikkert på hjelmen, svart vest, kort antenne
     add(vw + 0.03, 0.38, vd + 0.03, 0, vy, 0, CLM.black);
