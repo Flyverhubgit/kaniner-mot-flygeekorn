@@ -57,13 +57,13 @@ if (typeof setDesertWeapons === 'function') {
 }
 
 // ---------- serveren ----------
-socket.on('respawn', () => { myClass = myClassNext; clsApplyLoadout(); if (typeof c4Left !== 'undefined' && clsOn()) c4Left = myClass === 'specops' ? SPEC_C4 : 2; });
+socket.on('respawn', () => { myClass = myClassNext; clsApplyLoadout(); clsRefill(); });
 socket.on('welcome', () => { clsConfirmed = false; socket.emit('cls', { cls: myClassNext }); });
 let clsConfirmed = false;                                        // [NY] serveren har fått klassen vår (sendes på nytt til den svarer)
 socket.on('pclsAck', d => { clsConfirmed = true; if (d && CLASSES[d.cls] && d.cls !== myClass) { myClass = d.cls; clsApplyLoadout(); } });
 socket.on('pcls', d => {
   if (!d) return;
-  if (d.id === myId) { clsConfirmed = true; myClass = CLASSES[d.cls] ? d.cls : 'soldier'; clsApplyLoadout(); if (typeof c4Left !== 'undefined' && clsOn()) c4Left = myClass === 'specops' ? SPEC_C4 : 2; return; }
+  if (d.id === myId) { clsConfirmed = true; myClass = CLASSES[d.cls] ? d.cls : 'soldier'; clsApplyLoadout(); clsRefill(); return; }
   if (typeof others !== 'undefined' && others[d.id]) others[d.id].cls = d.cls;
 });
 socket.on('pclsAll', m => { if (!m || typeof others === 'undefined') return; for (const id in m) if (others[id]) others[id].cls = m[id]; });   // alle klassene, hvert 3. sek
@@ -250,3 +250,103 @@ if (typeof desertHudName === 'function') {
   const desertHudNameCls = desertHudName;
   desertHudName = function () { return specOn() && weapon === akW ? 'KARABIN ' : desertHudNameCls.apply(this, arguments); };
 }
+
+// Påfyll per liv etter klasse (C4, raketter, miner)
+function clsRefill() {
+  if (!clsOn()) return;
+  if (typeof c4Left !== 'undefined') c4Left = myClass === 'specops' ? SPEC_C4 : myClass === 'engineer' ? 0 : 2;
+  if (myClass === 'engineer') { bazW.mag = 1; bazW.reserve = ENG_ROCKETS - 1; }
+  minesLeft = myClass === 'engineer' ? ENG_MINES : 0;
+}
+
+// ===================================================================
+//  STEG 3: INGENIØREN 🔧 – 5 raketter, 3 panservernminer (B = legg en mine foran deg; smeller bare under FIENDTLIGE
+//  kjøretøy), H (hold) = reparer et eget kjøretøy du står inntil. Telefon: 🧨 = mine, 🔧 = reparer (hold).
+// ===================================================================
+const ENG_ROCKETS = 5, ENG_MINES = 3;
+let minesLeft = 0, mineSeq = 0, mineCd = 0, repHeld = false, repT = 0, repSnd = 0;
+const mineMeshes = {};
+function engOn() { return clsOn() && myClass === 'engineer'; }
+const MINE_MAT = { body: new THREE.MeshStandardMaterial({ color: 0x3c4a2c, roughness: 0.8 }), top: new THREE.MeshStandardMaterial({ color: 0x2a2f22, roughness: 0.6, metalness: 0.3 }) };
+function buildMine() {
+  const g = new THREE.Group();
+  const b = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.33, 0.1, 18), MINE_MAT.body); b.position.y = 0.04; g.add(b);
+  const t = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.05, 12), MINE_MAT.top); t.position.y = 0.11; g.add(t);
+  const r = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.02, 6, 18), MINE_MAT.top); r.rotation.x = Math.PI / 2; r.position.y = 0.09; g.add(r);
+  g.traverse(o => { o.raycast = () => {}; o.castShadow = true; });
+  return g;
+}
+function mineAdd(m) {
+  if (!m || mineMeshes[m.id]) return;
+  const g = buildMine(); g.position.set(m.p[0], m.p[1] - 0.02, m.p[2]); g.rotation.y = Math.random() * 6;
+  (typeof desertScene !== 'undefined' ? desertScene : scene).add(g); mineMeshes[m.id] = g;
+}
+function mineRemove(id) { const g = mineMeshes[id]; if (g) { g.parent && g.parent.remove(g); delete mineMeshes[id]; } }
+socket.on('mines', list => { Object.keys(mineMeshes).forEach(mineRemove); (list || []).forEach(mineAdd); });
+socket.on('mine', mineAdd);
+socket.on('mineGone', d => d && mineRemove(d.id));
+socket.on('mineLeft', d => { if (d) minesLeft = d.n; });
+socket.on('map', () => Object.keys(mineMeshes).forEach(mineRemove));
+socket.on('welcome', () => socket.emit('minesAsk'));
+function layMine() {
+  if (!engOn() || !alive || mineCd > 0 || (typeof dvBusy === 'function' && dvBusy())) return;
+  if (minesLeft <= 0) { clsToast('🧨 Ingen miner igjen (3 per liv)'); return; }
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), x = player.x + fx * 1.3, z = player.z + fz * 1.3;
+  const y = Math.max(player.feetY, typeof hillH === 'function' ? hillH(x, z) : 0);
+  const id = (myId || 'm') + '-mine-' + (++mineSeq);
+  socket.emit('mineLay', { id, p: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)] });
+  minesLeft--; mineCd = 0.7;
+  if (typeof lobBeep === 'function') try { lobBeep(520, 0.08); } catch (e) {}
+  clsToast('🧨 Mine lagt ned (' + minesLeft + ' igjen) – smeller under fiendtlige kjøretøy');
+}
+if (typeof throwC4 === 'function') {                                  // B: ingeniøren legger mine i stedet for å kaste C4
+  const throwC4Cls = throwC4;
+  throwC4 = function () { if (engOn()) return layMine(); return throwC4Cls.apply(this, arguments); };
+}
+if (typeof desertExtrasHud === 'function') {
+  const desertExtrasHudCls = desertExtrasHud;
+  desertExtrasHud = function () { if (engOn()) return '   💨 ' + (typeof smokesLeft !== 'undefined' ? smokesLeft : 0) + '   🧨 ' + minesLeft + ' miner'; return desertExtrasHudCls.apply(this, arguments); };
+}
+// --- reparasjon ---
+addEventListener('keydown', e => { if (e.code === 'KeyH') repHeld = true; });
+addEventListener('keyup', e => { if (e.code === 'KeyH') repHeld = false; });
+const repPrompt = document.createElement('div');
+repPrompt.style.cssText = 'position:fixed;bottom:34%;left:50%;transform:translateX(-50%);display:none;padding:6px 12px;border-radius:12px;background:rgba(0,0,0,.5);color:#fff;font:600 15px Fredoka,sans-serif;z-index:30;pointer-events:none';
+document.body.appendChild(repPrompt);
+let repBtn = null;
+if (isTouch) {
+  repBtn = document.createElement('div'); repBtn.innerHTML = '🔧';
+  repBtn.style.cssText = 'position:fixed;right:10px;top:63%;width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,0.3);border:2px solid #fff;color:#fff;font:22px Fredoka,sans-serif;display:none;align-items:center;justify-content:center;z-index:30';
+  repBtn.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); repHeld = true; }, { passive: false });
+  repBtn.addEventListener('touchend', e => { e.preventDefault(); repHeld = false; }, { passive: false });
+  document.body.appendChild(repBtn);
+}
+function repTarget() {
+  if (!engOn() || !alive || (typeof dvBusy === 'function' && dvBusy()) || typeof dvInfo === 'undefined') return null;
+  let best = null, bd = 7;
+  dvInfo.forEach(v => { if (!v.alive || v.team !== myTeam || v.hp >= 100) return; const d = Math.hypot(v.x - player.x, v.z - player.z); if (d < bd) { bd = d; best = v; } });
+  return best;
+}
+const REP_NAME = { tank: 'stridsvogna', jeep: 'jeepen', heli: 'helikopteret', jet: 'flyet', boat: 'båten' };
+function repClank() {
+  if (typeof audioCtx === 'undefined' || !audioCtx) return;
+  const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = 'square'; o.frequency.setValueAtTime(900 + Math.random() * 400, t); o.frequency.exponentialRampToValueAtTime(300, t + 0.08);
+  g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12); o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + 0.13);
+}
+socket.on('repaired', d => { if (typeof dvInfo !== 'undefined' && d) { const v = dvInfo.find(q => q.id === d.id); if (v) v.hp = d.hp; } });
+(function engLoop() {
+  requestAnimationFrame(engLoop);
+  const now = performance.now(), dt = Math.min(0.5, (now - (engLoop.t || now)) / 1000); engLoop.t = now;   // ekte tid (likt på trege og raske PC-er)
+  if (mineCd > 0) mineCd -= dt;
+  const v = repTarget();
+  if (repBtn) repBtn.style.display = engOn() && alive ? 'flex' : 'none';
+  if (!v) { repPrompt.style.display = 'none'; return; }
+  repPrompt.style.display = 'block';
+  repPrompt.innerHTML = (repHeld ? '🔧 Reparerer ' : '🔧 Hold ' + (isTouch ? '🔧' : 'H') + ': reparer ') + (REP_NAME[v.kind] || 'kjøretøyet') + ' (' + v.hp + ' %)';
+  if (repHeld) {
+    repT -= dt; repSnd -= dt;
+    if (repT <= 0) { socket.emit('dvRepair', { id: v.id }); repT = 0.45; }
+    if (repSnd <= 0) { repClank(); repSnd = 0.28 + Math.random() * 0.15; }
+  }
+})();

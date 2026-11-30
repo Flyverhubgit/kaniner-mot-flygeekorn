@@ -1257,7 +1257,8 @@ function respawn(p) {
   const sp = cqSpawnAt(p) || spawnFor(p.team);         // [NY] Erobring: start ved et punkt laget ditt eier
   if (mapName === 'pirate' && !p.isBot) io.to(p.id).emit('ships', shipPacket());   // [NY] skipenes plass akkurat nå
   p.nades = hordeMap() ? FARM_NADES : NADES_PER_LIFE;      // [NY] 10 granater på kyllingfarmen
-  p.rockets = hordeMap() ? FARM_ROCKETS : mapName === 'desert' ? DESERT_ROCKETS : ROCKETS_PER_LIFE;   // [NY] ørkenen: 3 (RPG + bazooka til sammen)
+  p.rockets = hordeMap() ? FARM_ROCKETS : mapName === 'desert' ? (clsOf(p) === 'engineer' ? ENG_ROCKETS : DESERT_ROCKETS) : ROCKETS_PER_LIFE;   // [NY] ørkenen: 3 (RPG + bazooka til sammen), ingeniøren 5
+  p.mines = clsOf(p) === 'engineer' ? ENG_MINES : 0;        // [NY] ingeniøren: panservernminer
   p.smokes = DESERT_SMOKES; p.c4n = clsOf(p) === 'specops' ? 4 : DESERT_C4;   // [NY] ørkenen: røykgranater og klebeladninger per liv (spesialstyrker: 4 C4)
   p.protectedUntil = Date.now() + SPAWN_PROTECT_MS;
   p.hp = MAX_HP;
@@ -2243,6 +2244,7 @@ function startMap(name) {
   if (worldName !== 'main') { worldName = 'main'; io.emit('world', { name: 'main' }); }
   mapName = name;
   cqReset();                                           // [NY] Erobring på raffineriet
+  if (typeof minesReset === 'function') minesReset();  // [NY] minene forsvinner
   votes = {};
   lobbyVote = { firstAt: 0, countdownAt: 0, chosen: null, sig: '' };
   fires = []; kettleReadyAt.bunny = kettleReadyAt.squirrel = 0;   // [NY] ingen brann når ny bane starter
@@ -4925,7 +4927,7 @@ function clsOf(p) { return p.cls || (p.isBot && p.dw === 'sniper50' ? 'sniper' :
 io.on('connection', socket => {
   socket.on('cls', d => {
     const p = players[socket.id]; if (!p || !CLASSES || !d || !CLS_IDS.includes(d.cls)) return;
-    if (!p.cls || !p.alive) { p.cls = d.cls; p.clsNext = null; io.emit('pcls', { id: p.id, cls: p.cls }); if (p.alive && p.c4n === undefined) p.c4n = p.cls === 'specops' ? 4 : DESERT_C4; }   // første gang / død: med en gang
+    if (!p.cls || !p.alive) { p.cls = d.cls; p.clsNext = null; io.emit('pcls', { id: p.id, cls: p.cls }); if (p.alive && p.c4n === undefined) p.c4n = p.cls === 'specops' ? 4 : DESERT_C4; if (p.alive && p.cls === 'engineer' && mapName === 'desert') { p.rockets = ENG_ROCKETS; p.mines = ENG_MINES; } }   // første gang / død: med en gang
     else p.clsNext = d.cls;
     socket.emit('pclsAck', { cls: p.cls, next: p.clsNext || null });   // [NY] svar alltid (klienten slutter å sende)
   });
@@ -4935,3 +4937,57 @@ setInterval(() => {
   const m = {}; for (const id in players) m[id] = clsOf(players[id]);
   io.emit('pclsAll', m);
 }, 3000);
+
+
+// ===================================================================
+// [NY] KLASSER STEG 3: INGENIØREN 🔧 – 5 raketter, 3 panservernminer per liv (B = legg ned en mine foran deg;
+// den smeller bare når et FIENDTLIG kjøretøy kjører over), og H = reparer eget kjøretøy (stå inntil det).
+// Minene blir liggende til kartet byttes (maks 6 per spiller, den eldste forsvinner). ANGRE: ENG_ON = false
+// ===================================================================
+var ENG_ON = true, ENG_ROCKETS = 5, ENG_MINES = 3, MINE_MAX = 6, MINE_DMG = 520, MINE_R = 2.6;
+var mines = [];
+function minesReset() { mines = []; io.emit('mines', []); }
+io.on('connection', socket => {
+  socket.on('mineLay', d => {
+    const p = players[socket.id];
+    if (!ENG_ON || !p || !p.alive || mapName !== 'desert' || intermission || p.vehicle || clsOf(p) !== 'engineer' || !d || typeof d.id !== 'string' || d.id.length > 40 || !Array.isArray(d.p)) return;
+    if (p.mines === undefined) p.mines = ENG_MINES;
+    if (p.mines <= 0) return;
+    const pos = d.p.map(q => num(q, -520, 520)); if (pos.includes(null)) return;
+    if (Math.hypot(pos[0] - p.x, pos[2] - p.z) > 4) return;                    // bare rett foran deg
+    p.mines--;
+    const own = mines.filter(m => m.owner === p.id);
+    if (own.length >= MINE_MAX) { const old = own[0]; mines = mines.filter(m => m !== old); io.emit('mineGone', { id: old.id }); }
+    const m = { id: d.id, owner: p.id, team: p.team, x: pos[0], y: pos[1], z: pos[2] };
+    mines.push(m); p.protectedUntil = 0;
+    io.emit('mine', { id: m.id, owner: m.owner, team: m.team, p: [m.x, m.y, m.z] });
+    socket.emit('mineLeft', { n: p.mines });
+  });
+  socket.on('dvRepair', d => {                                                  // [NY] reparer: kalles ca. 2 ganger i sekundet mens H holdes
+    const p = players[socket.id], now = Date.now();
+    if (!ENG_ON || !p || !p.alive || mapName !== 'desert' || p.vehicle || clsOf(p) !== 'engineer' || !d || now - (p.repAt || 0) < 400) return;
+    const v = dvList[d.id | 0];
+    if (!v || !v.alive || v.team !== p.team || Math.hypot(v.x - p.x, v.z - p.z) > 7.5) return;
+    p.repAt = now;
+    const max = DV[v.kind].hp; if (v.hp >= max) return;
+    v.hp = Math.min(max, v.hp + max * 0.06);
+    socket.emit('repaired', { id: v.id, hp: Math.round(v.hp / max * 100) });
+  });
+  socket.on('minesAsk', () => socket.emit('mines', mines.map(m => ({ id: m.id, owner: m.owner, team: m.team, p: [m.x, m.y, m.z] }))));
+});
+setInterval(() => {                                                             // fiendtlige kjøretøy over en mine?
+  if (!ENG_ON || mapName !== 'desert' || !mines.length || intermission) { if (mapName !== 'desert' && mines.length) mines = []; return; }
+  for (const v of dvList) {
+    if (!v.alive || DV[v.kind].air || DV[v.kind].boat) continue;
+    const hit = mines.find(m => m.team !== v.team && Math.hypot(v.x - m.x, v.z - m.z) < (v.kind === 'tank' ? 2.8 : 2.2) && Math.abs((v.y || 0) - m.y) < 2.5);
+    if (!hit) continue;
+    mines = mines.filter(m => m !== hit);
+    const by = players[hit.owner] || null;
+    io.emit('mineGone', { id: hit.id, boom: true });
+    io.emit('boom', { id: 'mine' + hit.id, p: [hit.x, hit.y + 0.3, hit.z], big: 2.4 });
+    blastOwner = by; blastCells(hit.x, hit.y, hit.z, 3.2); blastOwner = null;
+    dvDamage(v, MINE_DMG, by);
+    dvArea([hit.x, hit.y, hit.z], MINE_R, 160, by, hit.team);
+    Object.values(players).forEach(t => { if (!t.alive || t.team === hit.team) return; const dd = Math.hypot(t.x - hit.x, t.z - hit.z); if (dd < 5 && t.vehicle !== 'dv') applyDamage(by || t, t, Math.round(110 * (1 - dd / 5)), false, 'nade'); });
+  }
+}, 100);
