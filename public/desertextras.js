@@ -201,14 +201,23 @@ const DESERT_GEAR_ON = true;
 const DG = { tan: new THREE.MeshStandardMaterial({ color: 0xb59a6a, roughness: 0.9 }), olive: new THREE.MeshStandardMaterial({ color: 0x6b6a45, roughness: 0.9 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x2a2826, roughness: 0.8 }), boot: new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.95 }),
   bunny: new THREE.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.8 }), squirrel: new THREE.MeshStandardMaterial({ color: 0x556b2f, roughness: 0.8 }) };
+const DESERT_ROUND_HELMET = true;
+// Rund hjelm: kuppel (halvkule) og en kant rundt. Legger til nøyaktig 2 deler (som den gamle) – klasse-koden teller delene.
+function roundHelmet(g, H, mat) {
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat);
+  dome.scale.set(H.w / 2 + 0.07, 0.22, H.d / 2 + 0.07); dome.position.set(0, H.top - 0.15, 0); dome.castShadow = true; dome.raycast = () => {}; g.add(dome);
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.035, 26), mat);
+  rim.scale.set(H.w / 2 + 0.1, 1, H.d / 2 + 0.1); rim.position.set(0, H.top - 0.15, 0); rim.castShadow = true; rim.raycast = () => {}; g.add(rim);
+}
 function buildDesertGear(team) {
   const H = HEAD[team] || HEAD.bunny, g = new THREE.Group(), sq = team === 'squirrel';
   const add = (w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(typeof softBox === 'function' ? softBox(w, h, d) : new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.raycast = () => {}; g.add(m); return m; };
-  // Hjelm (ørene stikker opp gjennom)
-  add(H.w + 0.1, 0.2, H.d + 0.1, 0, H.top - 0.04, 0, DG.tan);
-  add(H.w + 0.16, 0.04, H.d + 0.16, 0, H.top - 0.13, 0, DG.tan);                 // kant
-  add(0.1, 0.08, 0.02, -H.w / 2 - 0.06, H.top - 0.02, 0, DG[team]);              // lagmerke på siden
-  add(0.26, 0.07, 0.04, 0, H.top + 0.02, H.d / 2 + 0.07, DG.dark);               // briller oppå hjelmen
+  // Hjelm (ørene stikker opp gjennom). [NY] DESERT_ROUND_HELMET: rund kuppel + kant i stedet for firkantet
+  if (DESERT_ROUND_HELMET) roundHelmet(g, H, DG.tan);
+  else { add(H.w + 0.1, 0.2, H.d + 0.1, 0, H.top - 0.04, 0, DG.tan); add(H.w + 0.16, 0.04, H.d + 0.16, 0, H.top - 0.13, 0, DG.tan); }   // kant
+  const RH = DESERT_ROUND_HELMET;
+  add(RH ? 0.02 : 0.1, 0.08, RH ? 0.1 : 0.02, RH ? -H.w / 2 - 0.075 : -H.w / 2 - 0.06, RH ? H.top - 0.1 : H.top - 0.02, 0, DG[team]);   // lagmerke på siden
+  add(0.26, 0.07, 0.04, 0, RH ? H.top - 0.08 : H.top + 0.02, RH ? H.d / 2 + 0.075 : H.d / 2 + 0.07, DG.dark);                          // briller på hjelmen
   // Øreklokker med mikrofon
   [-1, 1].forEach(s => add(0.06, 0.13, 0.13, s * (H.w / 2 + 0.04), H.eyeY - 0.04, -0.02, DG.dark));
   add(0.02, 0.02, 0.2, H.w / 2 + 0.05, H.eyeY - 0.12, 0.1, DG.dark);              // mikrofonarm

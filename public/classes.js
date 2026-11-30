@@ -108,7 +108,8 @@ function buildClassGear(cls, team) {
     [[s, s * 0.32], [s * 0.32, s]].forEach(([w, h]) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.012), CLM.red); o.raycast = () => {}; c.add(o); });
     const bg = new THREE.Mesh(new THREE.BoxGeometry(s * 1.25, s * 1.25, 0.008), CLM.white); bg.position.z = -0.006; bg.raycast = () => {}; c.add(bg); };
   const helmet = (mat) => {                                    // hjelm i en egen farge (den vanlige tas av)
-    add(H.w + 0.1, 0.2, H.d + 0.1, 0, H.top - 0.04, 0, mat); add(H.w + 0.16, 0.04, H.d + 0.16, 0, H.top - 0.13, 0, mat); g.userData.noHelmet = true;
+    if (typeof roundHelmet === 'function') roundHelmet(g, H, mat); else { add(H.w + 0.1, 0.2, H.d + 0.1, 0, H.top - 0.04, 0, mat); add(H.w + 0.16, 0.04, H.d + 0.16, 0, H.top - 0.13, 0, mat); }   // [NY] rund
+    g.userData.noHelmet = true;
   };
   if (cls === 'soldier') {                                    // [NY] ørkencaps med nakkeduk + sjal (shemagh) rundt halsen
     add(H.w + 0.06, 0.16, H.d + 0.06, 0, H.top - 0.06, 0, CLM.sand);
@@ -121,9 +122,9 @@ function buildClassGear(cls, team) {
     g.userData.noHelmet = true;
   } else if (cls === 'specops') {                                    // nattkikkert på hjelmen, svart vest, kort antenne
     add(vw + 0.03, 0.38, vd + 0.03, 0, vy, 0, CLM.black);
-    add(0.2, 0.06, 0.06, 0, H.top - 0.02, H.d / 2 + 0.06, CLM.black);
-    [-0.05, 0.05].forEach(x => { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.12, 8), CLM.black); t.rotation.x = Math.PI / 2; t.position.set(x, H.top - 0.06, H.d / 2 + 0.13); t.raycast = () => {}; g.add(t);
-      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 10), CLM.green); lens.position.set(x, H.top - 0.06, H.d / 2 + 0.192); lens.raycast = () => {}; g.add(lens); });
+    add(0.2, 0.06, 0.06, 0, H.top - 0.08, H.d / 2 + 0.08, CLM.black);
+    [-0.05, 0.05].forEach(x => { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.12, 8), CLM.black); t.rotation.x = Math.PI / 2; t.position.set(x, H.top - 0.12, H.d / 2 + 0.15); t.raycast = () => {}; g.add(t);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 10), CLM.green); lens.position.set(x, H.top - 0.12, H.d / 2 + 0.212); lens.raycast = () => {}; g.add(lens); });
     add(0.02, 0.32, 0.02, -vw / 2 + 0.06, vy + 0.36, back + 0.04, CLM.black);
     const hb = H.top - 0.5, mw = H.w + 0.05, md = H.d + 0.05;      // [NY] svart finlandshette: hele hodet, bare en åpning for øynene
     add(mw, H.eyeY - 0.05 - hb, md, 0, (hb + H.eyeY - 0.05) / 2, 0, CLM.black);
@@ -159,10 +160,10 @@ function buildClassGear(cls, team) {
     g.userData.noHelmet = true;
   } else if (cls === 'medic') {                               // [NY] hvit hjelm med stort rødt kors, røde kors på vesten, hvit sanitetsveske på ryggen
     helmet(CLM.white);
-    cross(0, H.top - 0.02, H.d / 2 + 0.065, 0.12);
+    cross(0, H.top - 0.08, H.d / 2 + 0.075, 0.12);
     cross(0, vy + 0.04, front + 0.01, 0.12);
     cross(0, vy + 0.04, back - 0.01, 0.12, Math.PI);
-    [-1, 1].forEach(s => cross(s * (H.w / 2 + 0.065), H.top - 0.04, 0, 0.1, s * Math.PI / 2));
+    [-1, 1].forEach(s => cross(s * (H.w / 2 + 0.078), H.top - 0.1, 0, 0.1, s * Math.PI / 2));
     add(0.34, 0.28, 0.14, 0, vy - 0.02, back - 0.09, CLM.white);
     cross(0, vy - 0.02, back - 0.165, 0.11, Math.PI);
   }
