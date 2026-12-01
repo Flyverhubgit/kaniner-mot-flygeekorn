@@ -4807,7 +4807,7 @@ function cqOn() { return CONQUEST && !!cq && mapName === 'desert' && DM.LAYOUT =
 function cqReset() {
   cq = null;
   if (CONQUEST && mapName === 'desert' && DM.LAYOUT === 'refinery') {
-    cq = { pts: DM.CQ.map(c => ({ id: c.id, x: c.x, z: c.z, r: c.r, name: c.name, owner: null, prog: 0, nb: 0, ns: 0 })), tk: { bunny: CQ_TICKETS, squirrel: CQ_TICKETS }, at: Date.now(), over: false };
+    cq = { pts: DM.CQ.slice().sort((a, b) => a.id < b.id ? -1 : 1).map(c => ({ id: c.id, x: c.x, z: c.z, r: c.r, name: c.name, owner: null, prog: 0, nb: 0, ns: 0 })), tk: { bunny: CQ_TICKETS, squirrel: CQ_TICKETS }, at: Date.now(), over: false };
     score.bunny = score.squirrel = CQ_TICKETS;
   }
   io.emit('cq', cqPacket());
