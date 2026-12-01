@@ -434,7 +434,16 @@ const GADGET_HAND = {};
     [-0.04, 0, 0.04].forEach(x => box(g, 0.006, 0.065, 0.006, x, 0.0, 0.052, M.red)); });
   GADGET_HAND.mine = mk(g => { g.userData.s = 0.5; const d = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.06, 16), M.olive); d.rotation.x = 1.2; g.add(d); const t = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 10), M.dark); t.rotation.x = 1.2; t.position.set(0, 0.035, 0.012); g.add(t); });
   GADGET_HAND.smoke = mk(g => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.13, 12), M.green); g.add(c); box(g, 0.012, 0.09, 0.02, 0.04, 0.02, 0, M.steel); const r = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.004, 5, 10), M.steel); r.position.set(-0.02, 0.08, 0); g.add(r); });
-  GADGET_HAND.wrench = mk(g => { box(g, 0.025, 0.24, 0.012, 0, 0, 0, M.steel); const h = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.012, 6, 12, Math.PI * 1.4), M.steel); h.position.set(0, 0.14, 0); h.rotation.z = -0.5; g.add(h); });
+  GADGET_HAND.wrench = mk(g => {                                 // skiftenøkkel: skaft med rødt grep, hode med to kjever og justeringsskrue
+    const grip = new THREE.MeshStandardMaterial({ color: 0xb8281e, roughness: 0.7 });
+    box(g, 0.03, 0.26, 0.014, 0, -0.02, 0, M.steel);                // skaftet
+    box(g, 0.036, 0.12, 0.02, 0, -0.1, 0, grip);                    // gummigrep
+    box(g, 0.075, 0.04, 0.018, 0.006, 0.125, 0, M.steel);           // hodet
+    box(g, 0.016, 0.06, 0.018, -0.022, 0.17, 0, M.steel);           // fast kjeve
+    box(g, 0.016, 0.045, 0.018, 0.032, 0.162, 0, M.steel);          // bevegelig kjeve (åpning imellom)
+    const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.03, 10), M.dark); screw.rotation.z = Math.PI / 2; screw.position.set(0.012, 0.108, 0.012); g.add(screw);
+    g.rotation.z = -0.15;
+  });
 }
 (function slotLoop() {
   requestAnimationFrame(slotLoop);
