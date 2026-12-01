@@ -32,6 +32,16 @@ document.body.appendChild(cqBar);
 const cqToastEl = document.createElement('div');
 cqToastEl.style.cssText = 'position:fixed;top:128px;left:50%;transform:translateX(-50%);display:none;padding:5px 12px;border-radius:12px;background:rgba(0,0,0,.5);font:600 15px Fredoka,sans-serif;z-index:20;pointer-events:none';
 document.body.appendChild(cqToastEl);
+// [NY] Telefon: smal rad, liten fremdriftslinje og små meldinger, så skjermen ikke fylles opp
+const CQ_SMALL = typeof isTouch !== 'undefined' && isTouch;
+cqHud.style.opacity = '0.7';                                     // [NY] gjennomsiktig (PC og telefon)
+cqBar.style.background = 'rgba(0,0,0,.28)'; cqBar.style.opacity = '0.85';
+cqToastEl.style.background = 'rgba(0,0,0,.28)'; cqToastEl.style.opacity = '0.85';
+if (CQ_SMALL) {
+  cqHud.style.top = '40px'; cqHud.style.gap = '3px';
+  cqBar.style.top = '64px'; cqBar.style.width = '150px'; cqBar.style.fontSize = '11px'; cqBar.style.padding = '3px 6px';
+  cqToastEl.style.top = '92px'; cqToastEl.style.fontSize = '11px'; cqToastEl.style.padding = '3px 8px';
+}
 let cqToastT = 0;
 function cqToast(t, good) { cqToastEl.textContent = t; cqToastEl.style.color = good ? '#9fff8a' : '#ffb0a8'; cqToastEl.style.display = 'block'; cqToastT = 3.2; if (typeof lobBeep === 'function') try { lobBeep(good ? 880 : 330, 0.12); } catch (e) {} }
 const cqMarks = document.createElement('div');
@@ -99,7 +109,8 @@ function cqBuild() {
   const sig = cqState.p.map(a => a[0] + a[1] + (a[3] && a[4] ? 'x' : '')).join('');
   if (cqHud.dataset.sig !== sig) {
     cqHud.dataset.sig = sig;
-    cqHud.innerHTML = cqState.p.map(a => '<div style="width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;color:#111;background:' + CQ_CSS[a[1]] + ';border:2px solid ' + (a[3] && a[4] ? '#ffd54a' : 'rgba(0,0,0,.35)') + ';box-shadow:0 1px 3px rgba(0,0,0,.4)">' + a[0] + '</div>').join('');
+    const SZ = CQ_SMALL ? 20 : 30, FS = CQ_SMALL ? 12 : 17;      // [NY] mindre på telefon
+    cqHud.innerHTML = cqState.p.map(a => '<div style="width:' + SZ + 'px;height:' + SZ + 'px;border-radius:' + (CQ_SMALL ? 5 : 8) + 'px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:' + FS + 'px;color:#111;background:' + CQ_CSS[a[1]] + ';border:2px solid ' + (a[3] && a[4] ? '#ffd54a' : 'rgba(0,0,0,.35)') + ';box-shadow:0 1px 3px rgba(0,0,0,.4)">' + a[0] + '</div>').join('');
   }
   // flagg, ring og bokstaver på skjermen
   let inside = null;
