@@ -350,3 +350,105 @@ socket.on('repaired', d => { if (typeof dvInfo !== 'undefined' && d) { const v =
     if (repSnd <= 0) { repClank(); repSnd = 0.28 + Math.random() * 0.15; }
   }
 })();
+
+// ===================================================================
+//  [NY] PLASSER (som i Battlefield): musehjulet og tallene 1, 2, 3 … går gjennom ALT klassen har, i rekkefølge –
+//  våpen først, så utstyret (C4, miner, røyk, skiftenøkkel). Granaten er fortsatt G. Utstyr i hånden: klikk = bruk
+//  (C4: kast, høyre klikk = sprengt; mine: legg ned; røyk: kast; skiftenøkkel: hold for å reparere).
+//  De gamle snarveiene (B, X, T, H) virker fortsatt. ANGRE: CLS_SLOTS = false
+// ===================================================================
+const CLS_SLOTS = true;
+const CLS_GADGETS = { soldier: ['smoke', 'c4'], specops: ['c4', 'smoke'], engineer: ['mine', 'wrench', 'smoke'], sniper: ['smoke', 'c4'], medic: ['smoke', 'c4'] };
+const GADGET_NAME = { c4: '🧨 C4', mine: '🧨 MINER', smoke: '💨 RØYK', wrench: '🔧 SKIFTENØKKEL' };
+let clsGadget = null, gadgetCd = 0;
+function clsSlots() { return CLASSES[myClass].w.map(id => ({ w: id })).concat((CLS_GADGETS[myClass] || []).map(g => ({ g }))); }
+function slotsOn() { return CLS_SLOTS && clsOn() && alive && !(typeof dvBusy === 'function' && dvBusy()) && !(typeof gmAim !== 'undefined' && gmAim); }
+function slotIndex() { const L = clsSlots(), cur = typeof dwCur === 'function' ? dwCur() : null; return clsGadget ? L.findIndex(s => s.g === clsGadget) : L.findIndex(s => s.w === cur); }
+function selectSlot(i) {
+  const L = clsSlots(), s = L[i]; if (!s) return;
+  if (s.g) { clsGadget = s.g; if (typeof reloading !== 'undefined') reloading = 0; gadgetCd = 0.3; return; }
+  clsGadget = null;
+  const o = clsWeaponObj(s.w); if (!o) return;
+  if (s.w === 'rpg' || s.w === 'bazooka') { rocketKind = s.w; bazW.id = s.w; }
+  if (weapon !== o) switchWeapon(o); else if (typeof showWeaponModel === 'function') showWeaponModel();
+}
+// tallene
+if (typeof desertKey === 'function') {
+  const desertKeySlots = desertKey;
+  desertKey = function (code) {
+    if (slotsOn()) { const m = /^Digit([1-9])$/.exec(code); if (m) { const i = +m[1] - 1; if (i < clsSlots().length) selectSlot(i); return true; } }
+    return desertKeySlots.apply(this, arguments);
+  };
+}
+// musehjulet (fanges før spillets eget hjul)
+window.addEventListener('wheel', e => {
+  if (!slotsOn() || !joined || document.pointerLockElement !== renderer.domElement) return;
+  e.stopImmediatePropagation();
+  const n = clsSlots().length, i = slotIndex();
+  selectSlot(((i < 0 ? 0 : i) + (e.deltaY > 0 ? 1 : -1) + n) % n);
+}, { capture: true });
+// byttes våpenet på en annen måte (telefonknappen o.l.) er utstyret lagt bort
+if (typeof switchWeapon === 'function') {
+  const switchWeaponSlots = switchWeapon;
+  switchWeapon = function () { clsGadget = null; return switchWeaponSlots.apply(this, arguments); };
+}
+socket.on('respawn', () => { clsGadget = null; });
+socket.on('map', () => { clsGadget = null; });
+// skjul geværet og bruk utstyret ved klikk
+if (typeof dvHideGun === 'function') { const dvHideGunSlots = dvHideGun; dvHideGun = function () { return dvHideGunSlots() || (!!clsGadget && slotsOn()); }; }
+function gadgetUse() {
+  if (gadgetCd > 0) return;
+  if (clsGadget === 'c4') { if ((typeof c4Left !== 'undefined' ? c4Left : 0) > 0) throwC4(); else clsToast('🧨 Ingen C4 igjen – høyre klikk / X sprenger'); gadgetCd = 0.7; }
+  else if (clsGadget === 'mine') { layMine(); gadgetCd = 0.7; }
+  else if (clsGadget === 'smoke') { throwSmoke(); gadgetCd = 0.9; }
+}
+if (typeof shoot === 'function') {
+  const shootSlots = shoot;
+  shoot = function () { if (clsGadget && slotsOn()) return; return shootSlots.apply(this, arguments); };   // geværet skyter ikke med utstyr i hånden
+}
+addEventListener('mousedown', e => {                                          // høyre klikk med C4 = sprengt
+  if (e.button === 2 && clsGadget === 'c4' && slotsOn() && document.pointerLockElement === renderer.domElement) detonateC4();
+});
+// teksten nede til høyre
+if (typeof updateWeapon === 'function') {
+  const updateWeaponSlots = updateWeapon;
+  updateWeapon = function () {
+    const r = updateWeaponSlots.apply(this, arguments);
+    if (clsGadget && slotsOn()) {
+      const n = clsGadget === 'c4' ? (typeof c4Left !== 'undefined' ? c4Left : 0) : clsGadget === 'mine' ? minesLeft : clsGadget === 'smoke' ? (typeof smokesLeft !== 'undefined' ? smokesLeft : 0) : '';
+      hud.textContent = (slotIndex() + 1) + ' · ' + GADGET_NAME[clsGadget] + (n !== '' ? ' ' + n : '') + '   💣 ' + grenades;
+    }
+    return r;
+  };
+}
+// utstyret i hånden (første person)
+const GADGET_HAND = {};
+{
+  const mk = (build) => { const g = new THREE.Group(); build(g); g.position.set(0.22, -0.22, -0.45); g.rotation.set(0.3, -0.35, 0.08);
+    if (g.userData.s) { g.scale.setScalar(g.userData.s); g.position.set(0.26, -0.24, -0.5); }
+    g.traverse(o => { o.layers.set(2); o.castShadow = false; o.raycast = () => {}; }); g.visible = false; camera.add(g); return g; };
+  const box = (g, w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
+  const M = { tan: new THREE.MeshStandardMaterial({ color: 0xc8b27a, roughness: 0.9 }), dark: new THREE.MeshStandardMaterial({ color: 0x26282a, roughness: 0.6 }), red: new THREE.MeshBasicMaterial({ color: 0xff3020 }),
+    olive: new THREE.MeshStandardMaterial({ color: 0x4f5c34, roughness: 0.8 }), steel: new THREE.MeshStandardMaterial({ color: 0xc4cad0, metalness: 0.25, roughness: 0.4, emissive: 0x202428 }), green: new THREE.MeshStandardMaterial({ color: 0x5a6a3a }) };
+  GADGET_HAND.c4 = mk(g => { box(g, 0.16, 0.06, 0.1, 0, 0, 0, M.tan); box(g, 0.05, 0.04, 0.03, 0.03, 0.045, 0, M.dark); const l = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 4), M.red); l.position.set(0.03, 0.07, 0.016); g.add(l);
+    [-0.04, 0, 0.04].forEach(x => box(g, 0.006, 0.065, 0.006, x, 0.0, 0.052, M.red)); });
+  GADGET_HAND.mine = mk(g => { g.userData.s = 0.5; const d = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.06, 16), M.olive); d.rotation.x = 1.2; g.add(d); const t = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 10), M.dark); t.rotation.x = 1.2; t.position.set(0, 0.035, 0.012); g.add(t); });
+  GADGET_HAND.smoke = mk(g => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.13, 12), M.green); g.add(c); box(g, 0.012, 0.09, 0.02, 0.04, 0.02, 0, M.steel); const r = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.004, 5, 10), M.steel); r.position.set(-0.02, 0.08, 0); g.add(r); });
+  GADGET_HAND.wrench = mk(g => { box(g, 0.025, 0.24, 0.012, 0, 0, 0, M.steel); const h = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.012, 6, 12, Math.PI * 1.4), M.steel); h.position.set(0, 0.14, 0); h.rotation.z = -0.5; g.add(h); });
+}
+(function slotLoop() {
+  requestAnimationFrame(slotLoop);
+  const now = performance.now(), dt = Math.min(0.5, (now - (slotLoop.t || now)) / 1000); slotLoop.t = now;
+  if (gadgetCd > 0) gadgetCd -= dt;
+  const on = !!clsGadget && slotsOn();
+  const press = on && ((typeof fireHeld !== 'undefined' && fireHeld) || (typeof touchFire !== 'undefined' && touchFire));
+  if (press && !slotLoop.pr && clsGadget !== 'wrench') gadgetUse();           // ett klikk = én bruk
+  slotLoop.pr = press;
+  if (on && typeof reloading !== 'undefined') reloading = 0;
+  for (const k in GADGET_HAND) { const h = GADGET_HAND[k]; h.visible = on && k === clsGadget; }
+  if (on && clsGadget === 'wrench') {                                         // skiftenøkkelen: hold skyt = reparer (som H)
+    const held = (typeof fireHeld !== 'undefined' && fireHeld) || (typeof touchFire !== 'undefined' && touchFire);
+    if (held !== slotLoop.wr) { repHeld = held; slotLoop.wr = held; }
+    const h = GADGET_HAND.wrench; h.rotation.z = held ? 0.08 + Math.sin(now / 90) * 0.35 : 0.08;
+  } else if (slotLoop.wr) { repHeld = false; slotLoop.wr = false; }
+})();
