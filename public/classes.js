@@ -600,3 +600,14 @@ document.body.appendChild(downPill);
   for (const id in medMarkEls) if (!seen[id]) medMarkEls[id].style.display = 'none';
   for (const id in medkitMeshes) { const r = medkitMeshes[id].userData.ring; r.material.opacity = 0.25 + Math.sin(now / 300) * 0.1; }
 })();
+
+// [NY] Poeng for helbreding med sanitetsveska (1 XP per 10 liv, 1 mynt per 50 liv)
+let healXpShown = 0, healXpT = 0;
+socket.on('healXp', d => {
+  if (!d) return;
+  if (d.xp && typeof gainXP === 'function') gainXP(d.xp);
+  if (d.coins && typeof gainCoins === 'function') gainCoins(d.coins);
+  healXpShown += d.xp || 0; healXpT = performance.now();
+  clsToast('⛑️ +' + healXpShown + ' XP for helbreding');
+  setTimeout(() => { if (performance.now() - healXpT > 2900) healXpShown = 0; }, 3000);
+});

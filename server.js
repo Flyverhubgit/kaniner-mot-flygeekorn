@@ -5025,6 +5025,17 @@ var medkits = [];
 function medicNear(t) {
   return Object.values(players).some(q => q.alive && q.team === t.team && q.id !== t.id && clsOf(q) === 'medic' && Math.hypot(q.x - t.x, q.z - t.z) < 60);
 }
+function medicRevive(m, t) {                          // [NY] felles for mennesker og roboter
+  const now = Date.now();
+  if (!MEDIC_ON || !m || !t || !m.alive || t.alive || clsOf(m) !== 'medic' || m.team !== t.team || !(t.downedUntil > now) || mapName !== 'desert') return false;
+  t.reviveSpot = { x: t.x, y: t.y || 0, z: t.z, yaw: t.yaw || 0 };
+  if (typeof cqOn === 'function' && cqOn() && cq.tk[t.team] < CQ_TICKETS) { cq.tk[t.team] += 1; cqScore(); }   // billetten tilbake
+  io.emit('undowned', { id: t.id, by: m.id });
+  respawn(t); io.to(t.id).emit('heal', { hp: t.hp });
+  io.to(m.id).emit('revivedOk', { name: t.name });
+  io.to(t.id).emit('revivedBy', { name: m.name });
+  return true;
+}
 function respawnDelay(t) {
   if (MEDIC_ON && mapName === 'desert' && TEAMS.includes(t.team) && medicNear(t)) {
     t.downedUntil = Date.now() + MEDIC_DOWN_MS;
@@ -5036,15 +5047,9 @@ function respawnDelay(t) {
 io.on('connection', socket => {
   socket.on('giveUp', () => { const p = players[socket.id]; if (p && !p.alive && p.downedUntil > Date.now()) { p.downedUntil = 0; io.emit('undowned', { id: p.id }); respawn(p); } });
   socket.on('revive', d => {
-    const m = players[socket.id], t = d && players[d.id], now = Date.now();
-    if (!MEDIC_ON || !m || !t || !m.alive || t.alive || clsOf(m) !== 'medic' || m.team !== t.team || !(t.downedUntil > now) || mapName !== 'desert') return;
-    if (Math.hypot(m.x - t.x, m.z - t.z) > 3.5) return;
-    t.reviveSpot = { x: t.x, y: t.y || 0, z: t.z, yaw: t.yaw || 0 };
-    if (typeof cqOn === 'function' && cqOn() && cq.tk[t.team] < CQ_TICKETS) { cq.tk[t.team] += 1; cqScore(); }   // billetten tilbake
-    io.emit('undowned', { id: t.id, by: m.id });
-    respawn(t); io.to(t.id).emit('heal', { hp: t.hp });
-    io.to(m.id).emit('revivedOk', { name: t.name });
-    io.to(t.id).emit('revivedBy', { name: m.name });
+    const m = players[socket.id], t = d && players[d.id];
+    if (!m || !t || Math.hypot(m.x - t.x, m.z - t.z) > 3.5) return;
+    medicRevive(m, t);
   });
   socket.on('medkit', d => {
     const p = players[socket.id];
@@ -5063,9 +5068,101 @@ setInterval(() => {
   medkits = medkits.filter(k => { if (now > k.until) { io.emit('medkitGone', { id: k.id }); return false; } return true; });
   for (const id in players) {
     const p = players[id]; if (!p.alive || p.hp >= MAX_HP) continue;
-    if (medkits.some(k => k.team === p.team && Math.hypot(p.x - k.x, p.z - k.z) < MEDKIT_R)) {
-      p.hp = Math.min(MAX_HP, p.hp + MEDKIT_HPS / 2); p.regenHp = p.hp;
+    const kit = medkits.find(k => k.team === p.team && Math.hypot(p.x - k.x, p.z - k.z) < MEDKIT_R);
+    if (kit) {
+      const before = p.hp; p.hp = Math.min(MAX_HP, p.hp + MEDKIT_HPS / 2); p.regenHp = p.hp;
       io.to(id).emit('heal', { hp: p.hp });
+      const o = players[kit.owner];                                   // [NY] poeng til saniteten: 1 XP per 10 liv, 1 mynt per 50 (ikke seg selv)
+      if (o && o.id !== p.id && !o.isBot) {
+        o.healAcc = (o.healAcc || 0) + (p.hp - before); o.healCoin = (o.healCoin || 0) + (p.hp - before);
+        const xp = Math.floor(o.healAcc / 10), coins = Math.floor(o.healCoin / 50);
+        if (xp || coins) { o.healAcc -= xp * 10; o.healCoin -= coins * 50; io.to(o.id).emit('healXp', { xp, coins }); }
+      }
     }
   }
 }, 500);
+
+
+// ===================================================================
+// [NY] KLASSER STEG 6: ROBOTENE har klasser også. .50 = snikskytter, Minimi/MG42 = soldat,
+// C7-robotene fordeles: 30 % ingeniør, 30 % sanitet, 25 % spesialstyrker, 15 % soldat.
+//  Ingeniør: reparerer egne kjøretøy (går bort til dem) og legger miner på veier/midt på kartet.
+//  Sanitet: løper til falne lagkamerater og gjenoppliver dem, setter ut sanitetsveske ved skadde lagkamerater.
+//  Snikskytter: gjemmer seg i sivet ved elva (raffineriet) og ligger der en stund.
+//  ANGRE: BOT_CLASSES = false
+// ===================================================================
+var BOT_CLASSES = true;
+{
+  const addBotCls = addBot;
+  addBot = function (team) {
+    const r = addBotCls.apply(this, arguments);
+    if (BOT_CLASSES && mapName === 'desert') for (const id in players) { const b = players[id]; if (b.isBot && !b.cls && b.dw) b.cls = botPickCls(b); }
+    return r;
+  };
+}
+function botPickCls(b) {
+  if (b.dw === 'sniper50') return 'sniper';
+  if (b.dw !== 'c7') return 'soldier';
+  const r = Math.random(); return r < 0.3 ? 'engineer' : r < 0.6 ? 'medic' : r < 0.85 ? 'specops' : 'soldier';
+}
+function botNearRoad(x, z) {
+  return (DM.PROPS || []).some(r => { if (r.k !== 'road') return false; const dx = r.x1 - r.x0, dz = r.z1 - r.z0, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - r.x0) * dx + (z - r.z0) * dz) / L2));
+    return Math.hypot(x - r.x0 - dx * t, z - r.z0 - dz * t) < r.w / 2; });
+}
+setInterval(() => {
+  if (!BOT_CLASSES || mapName !== 'desert' || intermission) return;
+  const now = Date.now(), all = Object.values(players);
+  for (const b of all) {
+    if (!b.isBot || !b.alive || b.vehicle) continue;
+    if (!b.cls && b.dw) b.cls = botPickCls(b);
+    const c = b.cls;
+    if (c === 'medic') {
+      const down = all.filter(t => !t.alive && t.team === b.team && t.downedUntil > now + 800).sort((u, v) => Math.hypot(u.x - b.x, u.z - b.z) - Math.hypot(v.x - b.x, v.z - b.z))[0];
+      if (down) {
+        const d = Math.hypot(down.x - b.x, down.z - b.z);
+        if (d < 3) medicRevive(b, down);
+        else if (d < 45 && (!b.target || d < 12) && b.medGo !== down.id + ':' + Math.round(down.x)) { botGo(b, down.x, down.z); b.medGo = down.id + ':' + Math.round(down.x); b.ambush = false; b.sneaking = false; }
+      }
+      const hurt = all.find(t => t.alive && t.team === b.team && t.id !== b.id && t.hp < 60 && Math.hypot(t.x - b.x, t.z - b.z) < 8);
+      if (hurt && now > (b.kitAt || 0) && !medkits.some(k => k.owner === b.id)) {
+        b.kitAt = now + 20000;
+        const k = { id: b.id + '-kit-' + now, owner: b.id, team: b.team, x: b.x, y: terrH(b.x, b.z), z: b.z, until: now + MEDKIT_MS };
+        medkits.push(k); io.emit('medkitAdd', { id: k.id, team: k.team, p: [k.x, k.y, k.z], ms: MEDKIT_MS });
+      }
+    } else if (c === 'engineer') {
+      const v = dvList.filter(v => v.alive && v.team === b.team && !DV[v.kind].air && v.hp < DV[v.kind].hp * 0.7).sort((u, w) => Math.hypot(u.x - b.x, u.z - b.z) - Math.hypot(w.x - b.x, w.z - b.z))[0];
+      if (v) {
+        const d = Math.hypot(v.x - b.x, v.z - b.z);
+        if (d < 7.5) { v.hp = Math.min(DV[v.kind].hp, v.hp + DV[v.kind].hp * 0.06); }
+        else if (d < 40 && !b.target && !v.driver && b.engGo !== v.id) { botGo(b, v.x + 3, v.z); b.engGo = v.id; }
+      } else b.engGo = null;
+      if (b.mines === undefined) b.mines = ENG_MINES;
+      const mid = b.team === 'bunny' ? b.z < (DM.BDZ || 0) + 120 : b.z > -(DM.BDZ || 0) - 120;     // ikke helt hjemme ved egen base
+      const spot = DM.LAYOUT === 'refinery' ? botNearRoad(b.x, b.z) : Math.abs(b.z) < 150;
+      if (b.mines > 0 && !b.target && mid && spot && Math.random() < 0.04 && !mines.some(m => Math.hypot(m.x - b.x, m.z - b.z) < 12)) {
+        b.mines--;
+        const m = { id: b.id + '-mine-' + now, owner: b.id, team: b.team, x: b.x, y: terrH(b.x, b.z), z: b.z };
+        const own = mines.filter(q => q.owner === b.id); if (own.length >= MINE_MAX) { mines = mines.filter(q => q !== own[0]); io.emit('mineGone', { id: own[0].id }); }
+        mines.push(m); io.emit('mine', { id: m.id, owner: m.owner, team: m.team, p: [m.x, m.y, m.z] });
+      }
+    } else if (c === 'sniper' && DM.RIVER && DM.RIVER.on) {
+      if (b.reedHold && now > b.reedHold) { b.reedHold = 0; b.reedSpot = null; b.crouch = 0; }
+      if (!b.reedSpot && !b.target && now > (b.reedNext || 0) && Math.random() < 0.5) {
+        const own = b.team === 'bunny' ? 1 : -1, z = own * (40 + Math.random() * 300), x = DM.riverX(z) - DM.RIVER.W / 2 - 6 - Math.random() * 14;
+        b.reedSpot = [x, z]; botGo(b, x, z); b.reedNext = now + 60000;
+      }
+      if (b.reedSpot && !b.reedHold && Math.hypot(b.reedSpot[0] - b.x, b.reedSpot[1] - b.z) < 2.5) { b.reedHold = now + 45000 + Math.random() * 45000; b.crouch = 1; }
+    }
+  }
+}, 1000);
+{                                                     // snikskytter i sivet: blir liggende (dukket) til tiden er ute eller han ser noen
+  const botFollowCls = botFollow;
+  botFollow = function (b, now) {
+    if (BOT_CLASSES && b.reedHold && b.reedHold > now && b.reedSpot) { b.crouch = 1; b.route = [b.reedSpot]; b.smartMoved = true; return; }
+    return botFollowCls.apply(this, arguments);
+  };
+}
+{                                                     // [NY] ny start: robotens klasseoppdrag nullstilles
+  const respawnCls = respawn;
+  respawn = function (p) { if (p) { p.reedHold = 0; p.reedSpot = null; p.medGo = null; p.engGo = null; } return respawnCls.apply(this, arguments); };
+}
