@@ -187,6 +187,7 @@ function destroyCells(list) {
 // Alle klosser innenfor en radius (granat, bazooka, morter)
 function blastCells(x, y, z, r) {
   navDirty = true;                             // [NY] robot-kartet må oppdateres
+  if (typeof navMark === 'function') navMark(x - r - 2, z - r - 2, x + r + 2, z + r + 2);   // [NY] bare området rundt smellet
   const V = vox();
   if (!V) return;
   const L = V.LIB, list = [];
@@ -2095,6 +2096,7 @@ io.on('connection', socket => {
   // [NY] HAMMEREN: sett en byggekloss. Serveren sjekker alt (avstand, ledig, inntil noe, ikke i spawn, ikke inni noen).
   socket.on('build', d => {
     navDirty = true;                                 // [NY] robot-kartet må oppdateres
+    if (typeof NAV_PATCH !== 'undefined') navUnknown = true;   // [NY] (hammeren: hele kartet som før)
     const p = players[socket.id], V = vox();
     if (!p || !p.alive || !d || !V || intermission || mapName === 'lobby' || mapName === 'desert') return;   // [NY] ingen hammer i ørkenen
     const now = Date.now();
@@ -3018,6 +3020,7 @@ const BOT_MAPS = ['castle', 'medieval', 'room', 'temple', 'west', 'desert', 'pir
 const PIRATE_TEAM = 5;                       // [NY] Piratbukta: robotene fyller hvert lag opp til 5
 const JUNGLE_TEAM = 20;                       // [NY] Jungelkrigen: 20 mot 20 = 40 totalt (var 15 mot 15)
 const DESERT_TEAM = 16;                      // [NY] Ørkenkrigen: robotene fyller hvert lag opp til 16 (16 mot 16)
+const REFINERY_TEAM = 8;                     // [NY] Oljeraffineriet: 8 per lag (16 til sammen) – lettere for serveren
 const DESERT_BOT_W = ['c7', 'c7', 'c7', 'minimi', 'mg42', 'sniper50'];   // robotenes våpen (tilfeldig)
 const DESERT_BOT_MS = { c7: 330, minimi: 230, mg42: 170, sniper50: 1700 };   // tid mellom robot-skudd
 // [NY] Barnerommet og tempelet er bygd av vanlige bokser (ikke klosser). Boksene er hentet fra nettleseren
@@ -3189,7 +3192,7 @@ function balanceBots() {
   if (!botOn() || humans.length === 0) { bots.forEach(b => removeBot(b.id)); return; }
   const h = { bunny: 0, squirrel: 0 };
   humans.forEach(p => h[p.team]++);
-  const want = mapName === 'desert' || mapName === 'jungle' ? { bunny: Math.max(0, (mapName === 'jungle' ? JUNGLE_TEAM : DESERT_TEAM) - h.bunny), squirrel: Math.max(0, (mapName === 'jungle' ? JUNGLE_TEAM : DESERT_TEAM) - h.squirrel) }   // [NY] 16 mot 16
+  const want = mapName === 'desert' || mapName === 'jungle' ? { bunny: Math.max(0, (mapName === 'jungle' ? JUNGLE_TEAM : DM.LAYOUT === 'refinery' ? REFINERY_TEAM : DESERT_TEAM) - h.bunny), squirrel: Math.max(0, (mapName === 'jungle' ? JUNGLE_TEAM : DM.LAYOUT === 'refinery' ? REFINERY_TEAM : DESERT_TEAM) - h.squirrel) }   // [NY] 16 mot 16
     : mapName === 'pirate' ? { bunny: Math.max(0, PIRATE_TEAM - h.bunny), squirrel: Math.max(0, PIRATE_TEAM - h.squirrel) }   // [NY] 5 mot 5
     : { bunny: Math.max(0, h.squirrel - h.bunny), squirrel: Math.max(0, h.bunny - h.squirrel) };
   TEAMS.forEach(team => {
@@ -3351,7 +3354,31 @@ function pirBot(b, now, dt) {
 // ===================================================================
 const BOT_SMART = true;
 let nav = null, navDirty = true, navAt = 0, navMapName = '';
+// [NY] RASKERE ROBOTKART: i stedet for å bygge hele kartet på nytt (250 ms på de store kartene → frys for alle),
+// regnes bare rutene rundt der noe ble sprengt (navMark). Ukjent endring = hele kartet som før. ANGRE: NAV_PATCH = false
+const NAV_PATCH = true;
+let navMarks = [], navUnknown = false;
+function navMark(ax, az, bx, bz) { if (navMarks.length < 200) navMarks.push([ax, az, bx, bz]); else navUnknown = true; }
+function navCellY(x, z, bm, th2, k) {
+  if (bm) return freeSpot(x, z);
+  const th = terrH(x, z), g = groundBelow(x, 4.5 + th, z); th2[k] = th;
+  return g - th <= 3.5 && !bodyHits(x, g, z) ? g : -1;
+}
+function navPatch() {
+  const N = nav, bm = boxMap();
+  for (const [ax, az, bx, bz] of navMarks) {
+    const i0 = Math.max(0, Math.floor((ax - N.x0) / N.cs)), i1 = Math.min(N.W - 1, Math.floor((bx - N.x0) / N.cs));
+    const j0 = Math.max(0, Math.floor((az - N.z0) / N.cs)), j1 = Math.min(N.H - 1, Math.floor((bz - N.z0) / N.cs));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = j * N.W + i, y = navCellY(N.x0 + (i + 0.5) * N.cs, N.z0 + (j + 0.5) * N.cs, bm, N.th, k);
+      N.ok[k] = y >= 0 ? 1 : 0; N.hy[k] = y;
+    }
+  }
+  for (const key of Object.keys(N)) if (key.startsWith('okW') || key === 'okWide1') delete N[key];   // kjøretøy-kartene lages på nytt (raskt)
+  navMarks = []; navDirty = false; navAt = Date.now();
+}
 function navBuild() {
+  navMarks = []; navUnknown = false;
   const bm = boxMap(), L = bm ? null : BV().LIB;
   const cs = mapName === 'desert' || mapName === 'jungle' ? 2 : 1;   // rutestørrelse (meter)
   const x0 = bm ? -bm.xMax - 2 : L.X0 + 1, x1 = bm ? bm.xMax + 2 : L.X0 + L.NX - 1;
@@ -3369,6 +3396,7 @@ function navBuild() {
   navDirty = false; navAt = Date.now(); navMapName = mapName;
 }
 function navGet() {
+  if (NAV_PATCH && nav && navMapName === mapName && navDirty && !navUnknown && navMarks.length) { if (Date.now() - navAt > 1500) navPatch(); return nav; }   // [NY] bare der det smalt
   if (!nav || navMapName !== mapName || (navDirty && Date.now() - navAt > (mapName === 'desert' ? 30000 : 10000))) navBuild();
   return nav;
 }
@@ -4483,6 +4511,9 @@ function fallSettle(V, removed) {
   floating.forEach(i => { if (G[i] === BUILT_T) { const k = V.built.indexOf(i); if (k >= 0) V.built.splice(k, 1); } G[i] = 0; });
   V.gone.push(...floating.filter(i => V.pristine[i]));
   navDirty = true;
+  if (typeof navMark === 'function') { const L = V.LIB; let a = 1e9, b = 1e9, c = -1e9, d = -1e9;   // [NY] bare området der klossene falt
+    floating.forEach(i => { const x = i % L.NX + L.X0, z = Math.floor(i / L.NX) % L.NZ + L.Z0; a = Math.min(a, x); b = Math.min(b, z); c = Math.max(c, x); d = Math.max(d, z); });
+    navMark(a - 2, b - 2, c + 3, d + 3); }
   io.emit('blocksFall', { cells: floating });
 }
 {
