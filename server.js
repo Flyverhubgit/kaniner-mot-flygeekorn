@@ -3563,6 +3563,7 @@ setInterval(() => {
         if (!t.alive || t.team === b.team || (t.vehicle && !(desert && t.vehicle === 'dv'))) continue;   // [NY] ørkenen: skyter også på kjøretøy
         const d = Math.hypot(t.x - b.x, t.z - b.z);
         if (mapName === 'jungle' && t.weapon === 1 && t.crouch && d > 6 && !JGM.masked(t.x, t.z)) continue;   // [NY] ghilliedrakt: dukket snikskytter i krattet er nesten usynlig
+        if (desert && sniperHidden(t, d, now)) continue;   // [NY] snikskytter-klassen: bottene ser ham sent (avsløres i 3 sek når han skyter)
         if (d < bestD && losClear(eye, { x: t.x, y: t.y + 1.2, z: t.z })) { best = t; bestD = d; }
       }
     }
@@ -4991,3 +4992,21 @@ setInterval(() => {                                                             
     Object.values(players).forEach(t => { if (!t.alive || t.team === hit.team) return; const dd = Math.hypot(t.x - hit.x, t.z - hit.z); if (dd < 5 && t.vehicle !== 'dv') applyDamage(by || t, t, Math.round(110 * (1 - dd / 5)), false, 'nade'); });
   }
 }, 100);
+
+
+// ===================================================================
+// [NY] KLASSER STEG 4: SNIKSKYTTEREN 🎯 – bottene ser ham sent: stille i sivet bare innen 8 m, i sivet 20 m,
+// stille og dukket ellers 30 m, ellers 45 m (vanlig: 85 m). Skyter han, ser alle ham som vanlig i 3 sekunder.
+// ANGRE: SNIPER_HIDE = false
+// ===================================================================
+var SNIPER_HIDE = true;
+function sniperHidden(t, d, now) {
+  if (!SNIPER_HIDE || clsOf(t) !== 'sniper' || (t.shotAt && now - t.shotAt < 3000)) return false;
+  const still = now - (t.movedAt || 0) > 1500, reeds = !!(DM.inReeds && DM.inReeds(t.x, t.z));
+  return d > (reeds && still ? 8 : reeds ? 20 : still && t.crouch ? 30 : 45);
+}
+setInterval(() => {                                   // hvem har stått stille?
+  const now = Date.now();
+  for (const id in players) { const p = players[id]; if (p.lx === undefined || Math.hypot(p.x - p.lx, p.z - p.lz) > 0.25) { p.movedAt = now; p.lx = p.x; p.lz = p.z; } }
+}, 400);
+io.on('connection', socket => { socket.on('shot', () => { const p = players[socket.id]; if (p) p.shotAt = Date.now(); }); });

@@ -461,3 +461,49 @@ const GADGET_HAND = {};
     const h = GADGET_HAND.wrench; h.rotation.z = held ? 0.08 + Math.sin(now / 90) * 0.35 : 0.08;
   } else if (slotLoop.wr) { repHeld = false; slotLoop.wr = false; }
 })();
+
+// ===================================================================
+//  STEG 4: SNIKSKYTTEREN 🎯 – fiender ser ikke navnet hans; står han stille i sivet/buskene i 1,5 sek
+//  forsvinner kroppen inn i plantene (bare ghillie-fillene synes); skyter han, synes han som vanlig i 3 sek.
+//  Bottene ser ham sent (server.js). Selv ser du "🌿 SKJULT" når du er gjemt. ANGRE: SNIPER_STEALTH = false
+// ===================================================================
+const SNIPER_STEALTH = true;
+socket.on('shot', d => { if (d && typeof others !== 'undefined' && others[d.id]) others[d.id].shotAt = performance.now(); });
+let snMeShotAt = 0, snMeStill = 0;
+if (typeof shoot === 'function') { const shootSn = shoot; shoot = function () { snMeShotAt = performance.now(); return shootSn.apply(this, arguments); }; }
+const snPill = document.createElement('div');
+snPill.style.cssText = 'position:fixed;bottom:12%;left:50%;transform:translateX(-50%);display:none;padding:4px 12px;border-radius:12px;background:rgba(20,40,10,.55);color:#b8f28a;font:600 14px Fredoka,sans-serif;z-index:30;pointer-events:none';
+document.body.appendChild(snPill);
+function snHiddenOther(r, now) {                       // er denne fiendtlige snikskytteren gjemt i plantene akkurat nå?
+  if (!r.root) return false;
+  const P = r.root.position;
+  if (r.snLx === undefined || Math.hypot(P.x - r.snLx, P.z - r.snLz) > 0.2) { r.snLx = P.x; r.snLz = P.z; r.snStill = now; }
+  return now - r.snStill > 1500 && !(r.shotAt && now - r.shotAt < 3000) && DesertMap.inReeds && DesertMap.inReeds(P.x, P.z);
+}
+window.addEventListener('load', () => {
+  if (typeof renderFrame !== 'function') return;
+  const renderFrameSn = renderFrame;
+  renderFrame = function () {
+    if (!SNIPER_STEALTH || !clsOn() || typeof others === 'undefined') return renderFrameSn.apply(this, arguments);
+    const now = performance.now(), hid = [];
+    for (const id in others) {
+      const r = others[id]; if (!r || r.team === myTeam || r.cls !== 'sniper') continue;
+      if (r.tag && r.tag.visible && !(r.shotAt && now - r.shotAt < 3000)) { r.tag.visible = false; hid.push(r.tag); }   // ingen navnelapp
+      if (r.body && snHiddenOther(r, now)) r.body.children.forEach(c => { if (c !== r.body.userData.clsGear && c.visible) { c.visible = false; hid.push(c); } });
+    }
+    try { return renderFrameSn.apply(this, arguments); } finally { hid.forEach(o => { o.visible = true; }); }
+  };
+});
+(function snLoop() {                                   // din egen status som snikskytter
+  requestAnimationFrame(snLoop);
+  const me = SNIPER_STEALTH && clsOn() && myClass === 'sniper' && alive && !(typeof dvBusy === 'function' && dvBusy());
+  if (!me) { snPill.style.display = 'none'; return; }
+  const now = performance.now();
+  if (snLoop.x === undefined || Math.hypot(player.x - snLoop.x, player.z - snLoop.z) > 0.2) { snLoop.x = player.x; snLoop.z = player.z; snMeStill = now; }
+  const shot = now - snMeShotAt < 3000, reeds = DesertMap.inReeds && DesertMap.inReeds(player.x, player.z), still = now - snMeStill > 1500;
+  snPill.style.display = 'block';
+  snPill.style.color = shot ? '#ffb0a0' : reeds && still ? '#b8f28a' : '#e8e0c0';
+  const river = DesertMap.RIVER && DesertMap.RIVER.on, low = typeof crouching !== 'undefined' && crouching;
+  snPill.textContent = shot ? '💥 AVSLØRT (skudd)' : reeds && still ? '🌿 SKJULT i sivet' : reeds ? '🌿 Stå stille for å gjemme deg'
+    : still && low ? '🎯 Stille og lav – vanskelig å se' : river ? '🎯 Gjem deg i sivet ved elva' : '🎯 Dukk deg og stå stille';
+})();
