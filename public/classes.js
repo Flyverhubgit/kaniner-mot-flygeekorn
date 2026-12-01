@@ -358,8 +358,8 @@ socket.on('repaired', d => { if (typeof dvInfo !== 'undefined' && d) { const v =
 //  De gamle snarveiene (B, X, T, H) virker fortsatt. ANGRE: CLS_SLOTS = false
 // ===================================================================
 const CLS_SLOTS = true;
-const CLS_GADGETS = { soldier: ['smoke', 'c4'], specops: ['c4', 'smoke'], engineer: ['mine', 'wrench', 'smoke'], sniper: ['smoke', 'c4'], medic: ['smoke', 'c4'] };
-const GADGET_NAME = { c4: '🧨 C4', mine: '🧨 MINER', smoke: '💨 RØYK', wrench: '🔧 SKIFTENØKKEL' };
+const CLS_GADGETS = { soldier: ['smoke', 'c4'], specops: ['c4', 'smoke'], engineer: ['mine', 'wrench', 'smoke'], sniper: ['smoke', 'c4'], medic: ['medkit', 'defib', 'smoke'] };
+const GADGET_NAME = { c4: '🧨 C4', mine: '🧨 MINER', smoke: '💨 RØYK', wrench: '🔧 SKIFTENØKKEL', medkit: '⛑️ SANITETSVESKE', defib: '⚡ HJERTESTARTER' };
 let clsGadget = null, gadgetCd = 0;
 function clsSlots() { return CLASSES[myClass].w.map(id => ({ w: id })).concat((CLS_GADGETS[myClass] || []).map(g => ({ g }))); }
 function slotsOn() { return CLS_SLOTS && clsOn() && alive && !(typeof dvBusy === 'function' && dvBusy()) && !(typeof gmAim !== 'undefined' && gmAim); }
@@ -401,6 +401,8 @@ function gadgetUse() {
   if (clsGadget === 'c4') { if ((typeof c4Left !== 'undefined' ? c4Left : 0) > 0) throwC4(); else clsToast('🧨 Ingen C4 igjen – høyre klikk / X sprenger'); gadgetCd = 0.7; }
   else if (clsGadget === 'mine') { layMine(); gadgetCd = 0.7; }
   else if (clsGadget === 'smoke') { throwSmoke(); gadgetCd = 0.9; }
+  else if (clsGadget === 'medkit') { medkitThrow(); gadgetCd = 1.5; }
+  else if (clsGadget === 'defib') { defibUse(); gadgetCd = 1.0; }
 }
 if (typeof shoot === 'function') {
   const shootSlots = shoot;
@@ -506,4 +508,95 @@ window.addEventListener('load', () => {
   const river = DesertMap.RIVER && DesertMap.RIVER.on, low = typeof crouching !== 'undefined' && crouching;
   snPill.textContent = shot ? '💥 AVSLØRT (skudd)' : reeds && still ? '🌿 SKJULT i sivet' : reeds ? '🌿 Stå stille for å gjemme deg'
     : still && low ? '🎯 Stille og lav – vanskelig å se' : river ? '🎯 Gjem deg i sivet ved elva' : '🎯 Dukk deg og stå stille';
+})();
+
+// ===================================================================
+//  STEG 5: SANITETEN ⛑️ – sanitetsveske (klikk = kast: helbreder lagkamerater innen 4 m i 25 sek, maks 2 ute)
+//  og hjertestarter (klikk ved en lagkamerat som er "nede" = gjenoppliv). Falne lagkamerater vises med ⛑️ for saniteten.
+//  Er du selv nede: vent på saniteten, eller trykk Space for å gi opp og starte ved basen.
+// ===================================================================
+const MEDIC_C_ON = true;
+const downed = {}, medkitMeshes = {};
+let medSeq = 0, myDownUntil = 0;
+socket.on('downed', d => { if (!d) return; downed[d.id] = { p: d.p, team: d.team, until: performance.now() + d.ms }; if (d.id === myId) myDownUntil = performance.now() + d.ms; });
+socket.on('undowned', d => { if (!d) return; delete downed[d.id]; if (d.id === myId) myDownUntil = 0; });
+socket.on('alive', d => { if (d) { delete downed[d.id]; if (d.id === myId) myDownUntil = 0; } });
+socket.on('map', () => { for (const k in downed) delete downed[k]; myDownUntil = 0; Object.keys(medkitMeshes).forEach(medkitRemove); });
+socket.on('revivedOk', d => { clsToast('⚡ Du gjenopplivet ' + (d && d.name || '') + '! +15 XP'); if (typeof gainXP === 'function') gainXP(15); if (typeof gainCoins === 'function') gainCoins(5); });
+socket.on('revivedBy', d => { clsToast('⛑️ ' + (d && d.name || 'Saniteten') + ' gjenopplivet deg!'); });
+addEventListener('keydown', e => { if (e.code === 'Space' && !alive && myDownUntil > performance.now()) { socket.emit('giveUp'); myDownUntil = 0; } });
+function medicOn() { return clsOn() && myClass === 'medic'; }
+const MED_M = { white: new THREE.MeshStandardMaterial({ color: 0xf0efe8, roughness: 0.8 }), red: new THREE.MeshStandardMaterial({ color: 0xd02020, roughness: 0.7 }), dark: new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.6 }), yellow: new THREE.MeshStandardMaterial({ color: 0xe8c020, roughness: 0.6 }) };
+function buildMedkit() {
+  const g = new THREE.Group(), b = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; o.raycast = () => {}; g.add(o); };
+  b(0.5, 0.28, 0.32, 0, 0.14, 0, MED_M.white); b(0.3, 0.05, 0.04, 0, 0.3, 0, MED_M.dark);
+  b(0.2, 0.06, 0.005, 0, 0.15, 0.163, MED_M.red); b(0.06, 0.2, 0.005, 0, 0.15, 0.163, MED_M.red);
+  b(0.2, 0.06, 0.005, 0, 0.15, -0.163, MED_M.red); b(0.06, 0.2, 0.005, 0, 0.15, -0.163, MED_M.red);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(3.7, 4, 48), new THREE.MeshBasicMaterial({ color: 0x60ff80, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; ring.raycast = () => {}; g.add(ring); g.userData.ring = ring;
+  return g;
+}
+function medkitRemove(id) { const g = medkitMeshes[id]; if (g) { g.parent && g.parent.remove(g); delete medkitMeshes[id]; } }
+socket.on('medkitAdd', d => { if (!d || medkitMeshes[d.id]) return; const g = buildMedkit(); g.position.set(d.p[0], d.p[1], d.p[2]); g.rotation.y = Math.random() * 6; g.userData.team = d.team; (typeof desertScene !== 'undefined' ? desertScene : scene).add(g); medkitMeshes[d.id] = g; });
+socket.on('medkitGone', d => d && medkitRemove(d.id));
+socket.on('medkitClear', () => Object.keys(medkitMeshes).forEach(medkitRemove));
+function medkitThrow() {
+  if (!medicOn() || !alive) return;
+  const x = player.x - Math.sin(player.yaw) * 2.2, z = player.z - Math.cos(player.yaw) * 2.2, y = Math.max(player.feetY, typeof hillH === 'function' ? hillH(x, z) : 0);
+  socket.emit('medkit', { id: (myId || 'k') + '-kit-' + (++medSeq), p: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)] });
+  clsToast('⛑️ Sanitetsveske – helbreder lagkamerater innen 4 m');
+}
+function nearestDowned(maxD) {
+  let best = null, bd = maxD;
+  const now = performance.now();
+  for (const id in downed) { const d = downed[id]; if (d.team !== myTeam || d.until < now || id === myId) continue; const dd = Math.hypot(d.p[0] - player.x, d.p[2] - player.z); if (dd < bd) { bd = dd; best = id; } }
+  return best;
+}
+function defibUse() {
+  const id = nearestDowned(3.5);
+  if (!id) { clsToast('⚡ Gå helt bort til en falt lagkamerat (⛑️)'); return; }
+  socket.emit('revive', { id });
+  if (typeof audioCtx !== 'undefined' && audioCtx) {                   // lyd: lading + støt
+    const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(1800, t + 0.35);
+    g.gain.setValueAtTime(0.04, t); g.gain.linearRampToValueAtTime(0.12, t + 0.36); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+    o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + 0.52);
+  }
+}
+// i hånden
+{
+  const mk = (build) => { const g = new THREE.Group(); build(g); g.position.set(0.22, -0.24, -0.46); g.rotation.set(0.3, -0.35, 0.08);
+    g.traverse(o => { o.layers.set(2); o.castShadow = false; o.raycast = () => {}; }); g.visible = false; camera.add(g); return g; };
+  const box = (g, w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
+  GADGET_HAND.medkit = mk(g => { g.scale.setScalar(0.55); g.userData.lowR = 1; box(g, 0.2, 0.12, 0.12, 0, 0, 0, MED_M.white); box(g, 0.08, 0.025, 0.004, 0, 0, 0.062, MED_M.red); box(g, 0.025, 0.08, 0.004, 0, 0, 0.062, MED_M.red); box(g, 0.12, 0.02, 0.02, 0, 0.07, 0, MED_M.dark); });
+  GADGET_HAND.defib = mk(g => { g.scale.setScalar(0.7); [-0.07, 0.07].forEach(x => { box(g, 0.06, 0.1, 0.03, x, 0, 0, MED_M.yellow); box(g, 0.07, 0.015, 0.05, x, -0.055, 0.01, MED_M.dark); }); });
+}
+// merker og tekst
+const medMarks = document.createElement('div');
+medMarks.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:15';
+document.body.appendChild(medMarks);
+const medMarkEls = {};
+const downPill = document.createElement('div');
+downPill.style.cssText = 'position:fixed;top:40%;left:50%;transform:translateX(-50%);display:none;padding:8px 16px;border-radius:14px;background:rgba(0,0,0,.55);color:#fff;font:600 17px Fredoka,sans-serif;text-align:center;z-index:45;pointer-events:none';
+document.body.appendChild(downPill);
+(function medLoop() {
+  requestAnimationFrame(medLoop);
+  const now = performance.now(), on = MEDIC_C_ON && clsOn();
+  // egen status når du er nede
+  if (on && !alive && myDownUntil > now) {
+    downPill.style.display = 'block';
+    downPill.innerHTML = '⛑️ Du er nede – en sanitet kan gjenopplive deg (' + Math.ceil((myDownUntil - now) / 1000) + ' s)<div style="font-size:13px;opacity:.8">' + (isTouch ? '' : 'Space = gi opp og start ved basen') + '</div>';
+  } else downPill.style.display = 'none';
+  // ⛑️-merker over falne lagkamerater (for saniteten)
+  const v3 = new THREE.Vector3(), seen = {};
+  if (on && medicOn() && alive) for (const id in downed) {
+    const d = downed[id]; if (d.team !== myTeam || d.until < now || id === myId) continue;
+    const dist = Math.hypot(d.p[0] - player.x, d.p[2] - player.z); if (dist > 80) continue;
+    v3.set(d.p[0], d.p[1] + 1.2, d.p[2]).project(camera); if (v3.z > 1) continue;
+    let el = medMarkEls[id]; if (!el) { el = medMarkEls[id] = document.createElement('div'); el.style.cssText = 'position:absolute;transform:translate(-50%,-50%);font:700 20px Fredoka,sans-serif;text-align:center;text-shadow:0 0 4px #000'; medMarks.appendChild(el); }
+    seen[id] = 1; el.style.display = 'block'; el.style.left = ((v3.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - v3.y) / 2 * innerHeight) + 'px';
+    el.innerHTML = '⛑️<div style="font-size:11px;color:#fff">' + Math.round(dist) + ' m · ' + Math.ceil((d.until - now) / 1000) + ' s</div>';
+  }
+  for (const id in medMarkEls) if (!seen[id]) medMarkEls[id].style.display = 'none';
+  for (const id in medkitMeshes) { const r = medkitMeshes[id].userData.ring; r.material.opacity = 0.25 + Math.sin(now / 300) * 0.1; }
 })();

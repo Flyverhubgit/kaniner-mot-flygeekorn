@@ -1230,7 +1230,7 @@ function applyDamage(p, t, dmg, head, weapon) {
       io.emit('streak', { name: p.name, team: p.team, n: p.streak });
     }
     io.emit('kill', { killer: p.id, killerName: p.name, killerTeam: p.team, victim: t.id, victimName: t.name, victimTeam: t.team, head, weapon, score });
-    if (!(farmActive() && farm.state === 'fight') && !(dragonMap() && dragonGame && dragonGame.state === 'fight')) setTimeout(() => { if (players[t.id] && !t.alive) respawn(t); }, RESPAWN_SECONDS * 1000);
+    if (!(farmActive() && farm.state === 'fight') && !(dragonMap() && dragonGame && dragonGame.state === 'fight')) setTimeout(() => { if (players[t.id] && !t.alive) respawn(t); }, typeof respawnDelay === 'function' ? respawnDelay(t) : RESPAWN_SECONDS * 1000);
   }
 }
 
@@ -1248,20 +1248,21 @@ function killByWorld(t, who, weapon) {
   io.to(t.id).emit('damaged', { hp: 0, fromX: t.x, fromZ: t.z });
   io.emit('kill', { killer: null, killerName: who, killerTeam: 'none', victim: t.id, victimName: t.name, victimTeam: t.team, head: false, weapon, score });
   // [NY] Kyllingfarmen: døde kommer tilbake i pausen etter bølgen
-  if (!(farmActive() && farm.state === 'fight') && !(dragonMap() && dragonGame && dragonGame.state === 'fight')) setTimeout(() => { if (players[t.id] && !t.alive) respawn(t); }, RESPAWN_SECONDS * 1000);
+  if (!(farmActive() && farm.state === 'fight') && !(dragonMap() && dragonGame && dragonGame.state === 'fight')) setTimeout(() => { if (players[t.id] && !t.alive) respawn(t); }, typeof respawnDelay === 'function' ? respawnDelay(t) : RESPAWN_SECONDS * 1000);
 }
 
 function respawn(p) {
   leaveVehicle(p);                                   // [NY]
   if (p.clsNext) { p.cls = p.clsNext; p.clsNext = null; io.emit('pcls', { id: p.id, cls: p.cls }); }   // [NY] ny klasse gjelder fra nå
-  const sp = cqSpawnAt(p) || spawnFor(p.team);         // [NY] Erobring: start ved et punkt laget ditt eier
+  const sp = p.reviveSpot || cqSpawnAt(p) || spawnFor(p.team);   // [NY] Erobring: start ved et punkt laget ditt eier ([NY] gjenopplivet: der du falt)
+  const revived = !!p.reviveSpot; p.reviveSpot = null; p.downedUntil = 0;
   if (mapName === 'pirate' && !p.isBot) io.to(p.id).emit('ships', shipPacket());   // [NY] skipenes plass akkurat nå
   p.nades = hordeMap() ? FARM_NADES : NADES_PER_LIFE;      // [NY] 10 granater på kyllingfarmen
   p.rockets = hordeMap() ? FARM_ROCKETS : mapName === 'desert' ? (clsOf(p) === 'engineer' ? ENG_ROCKETS : DESERT_ROCKETS) : ROCKETS_PER_LIFE;   // [NY] ørkenen: 3 (RPG + bazooka til sammen), ingeniøren 5
   p.mines = clsOf(p) === 'engineer' ? ENG_MINES : 0;        // [NY] ingeniøren: panservernminer
   p.smokes = DESERT_SMOKES; p.c4n = clsOf(p) === 'specops' ? 4 : DESERT_C4;   // [NY] ørkenen: røykgranater og klebeladninger per liv (spesialstyrker: 4 C4)
   p.protectedUntil = Date.now() + SPAWN_PROTECT_MS;
-  p.hp = MAX_HP;
+  p.hp = revived ? MEDIC_REVIVE_HP : MAX_HP;           // [NY] gjenopplivet: halvt liv
   p.alive = true;
   p.x = sp.x; p.y = 0; p.z = sp.z; p.yaw = sp.yaw;
   if (p.isBot) { p.y = sp.y || 0; p.target = null; p.flank = null; p.flankDone = false; p.ambushSpot = null; p.ambush = false; if (p.sneaking) { p.sneaking = false; p.crouch = 0; } botPlan(p); }   // [NY] roboten starter ruta på nytt
@@ -2245,6 +2246,7 @@ function startMap(name) {
   mapName = name;
   cqReset();                                           // [NY] Erobring på raffineriet
   if (typeof minesReset === 'function') minesReset();  // [NY] minene forsvinner
+  if (typeof medkits !== 'undefined') { medkits = []; io.emit('medkitClear'); }
   votes = {};
   lobbyVote = { firstAt: 0, countdownAt: 0, chosen: null, sig: '' };
   fires = []; kettleReadyAt.bunny = kettleReadyAt.squirrel = 0;   // [NY] ingen brann når ny bane starter
@@ -5010,3 +5012,60 @@ setInterval(() => {                                   // hvem har stått stille?
   for (const id in players) { const p = players[id]; if (p.lx === undefined || Math.hypot(p.x - p.lx, p.z - p.lz) > 0.25) { p.movedAt = now; p.lx = p.x; p.lz = p.z; } }
 }, 400);
 io.on('connection', socket => { socket.on('shot', () => { const p = players[socket.id]; if (p) p.shotAt = Date.now(); }); });
+
+
+// ===================================================================
+// [NY] KLASSER STEG 5: SANITETEN ⛑️ – sanitetsveske (kast: en veske på bakken helbreder lagkamerater innen 4 m,
+// 8 liv i sekundet i 25 sek, maks 2 ute) og hjertestarter (gjenopplive en lagkamerat som nettopp falt, innen 3 m).
+// Når du dør med en sanitet på laget innen 60 m, venter du 10 sek ("nede") før du starter på nytt – Space = gi opp.
+// Gjenopplivet: der du falt, med 50 liv; på Erobring får laget billetten tilbake. ANGRE: MEDIC_ON = false
+// ===================================================================
+var MEDIC_ON = true, MEDIC_DOWN_MS = 10000, MEDIC_REVIVE_HP = 50, MEDKIT_MS = 25000, MEDKIT_R = 4, MEDKIT_HPS = 8;
+var medkits = [];
+function medicNear(t) {
+  return Object.values(players).some(q => q.alive && q.team === t.team && q.id !== t.id && clsOf(q) === 'medic' && Math.hypot(q.x - t.x, q.z - t.z) < 60);
+}
+function respawnDelay(t) {
+  if (MEDIC_ON && mapName === 'desert' && TEAMS.includes(t.team) && medicNear(t)) {
+    t.downedUntil = Date.now() + MEDIC_DOWN_MS;
+    io.emit('downed', { id: t.id, team: t.team, p: [+t.x.toFixed(2), +((t.y || 0)).toFixed(2), +t.z.toFixed(2)], ms: MEDIC_DOWN_MS });
+    return MEDIC_DOWN_MS;
+  }
+  return RESPAWN_SECONDS * 1000;
+}
+io.on('connection', socket => {
+  socket.on('giveUp', () => { const p = players[socket.id]; if (p && !p.alive && p.downedUntil > Date.now()) { p.downedUntil = 0; io.emit('undowned', { id: p.id }); respawn(p); } });
+  socket.on('revive', d => {
+    const m = players[socket.id], t = d && players[d.id], now = Date.now();
+    if (!MEDIC_ON || !m || !t || !m.alive || t.alive || clsOf(m) !== 'medic' || m.team !== t.team || !(t.downedUntil > now) || mapName !== 'desert') return;
+    if (Math.hypot(m.x - t.x, m.z - t.z) > 3.5) return;
+    t.reviveSpot = { x: t.x, y: t.y || 0, z: t.z, yaw: t.yaw || 0 };
+    if (typeof cqOn === 'function' && cqOn() && cq.tk[t.team] < CQ_TICKETS) { cq.tk[t.team] += 1; cqScore(); }   // billetten tilbake
+    io.emit('undowned', { id: t.id, by: m.id });
+    respawn(t); io.to(t.id).emit('heal', { hp: t.hp });
+    io.to(m.id).emit('revivedOk', { name: t.name });
+    io.to(t.id).emit('revivedBy', { name: m.name });
+  });
+  socket.on('medkit', d => {
+    const p = players[socket.id];
+    if (!MEDIC_ON || !p || !p.alive || clsOf(p) !== 'medic' || mapName !== 'desert' || !d || !Array.isArray(d.p) || typeof d.id !== 'string' || d.id.length > 40) return;
+    const pos = d.p.map(q => num(q, -520, 520)); if (pos.includes(null) || Math.hypot(pos[0] - p.x, pos[2] - p.z) > 8) return;
+    const mine = medkits.filter(k => k.owner === p.id);
+    if (mine.length >= 2) { medkits = medkits.filter(k => k !== mine[0]); io.emit('medkitGone', { id: mine[0].id }); }
+    const k = { id: d.id, owner: p.id, team: p.team, x: pos[0], y: pos[1], z: pos[2], until: Date.now() + MEDKIT_MS };
+    medkits.push(k); io.emit('medkitAdd', { id: k.id, team: k.team, p: pos, ms: MEDKIT_MS });
+  });
+});
+setInterval(() => {
+  if (!medkits.length) return;
+  const now = Date.now();
+  if (mapName !== 'desert') { medkits = []; return; }
+  medkits = medkits.filter(k => { if (now > k.until) { io.emit('medkitGone', { id: k.id }); return false; } return true; });
+  for (const id in players) {
+    const p = players[id]; if (!p.alive || p.hp >= MAX_HP) continue;
+    if (medkits.some(k => k.team === p.team && Math.hypot(p.x - k.x, p.z - k.z) < MEDKIT_R)) {
+      p.hp = Math.min(MAX_HP, p.hp + MEDKIT_HPS / 2); p.regenHp = p.hp;
+      io.to(id).emit('heal', { hp: p.hp });
+    }
+  }
+}, 500);
