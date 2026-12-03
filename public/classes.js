@@ -524,7 +524,11 @@ socket.on('alive', d => { if (d) { delete downed[d.id]; if (d.id === myId) myDow
 socket.on('map', () => { for (const k in downed) delete downed[k]; myDownUntil = 0; Object.keys(medkitMeshes).forEach(medkitRemove); });
 socket.on('revivedOk', d => { clsToast('⚡ Du gjenopplivet ' + (d && d.name || '') + '! +15 XP'); if (typeof gainXP === 'function') gainXP(15); if (typeof gainCoins === 'function') gainCoins(5); });
 socket.on('revivedBy', d => { clsToast('⛑️ ' + (d && d.name || 'Saniteten') + ' gjenopplivet deg!'); });
-addEventListener('keydown', e => { if (e.code === 'Space' && !alive && myDownUntil > performance.now()) { socket.emit('giveUp'); myDownUntil = 0; } });
+addEventListener('keydown', e => {
+  if (alive) return;
+  if ((e.code === 'Space' || e.code === 'Enter') && deployWaiting) { e.preventDefault(); deployNow(); return; }   // [NY] START
+  if (e.code === 'Space' && myDownUntil > performance.now()) { socket.emit('giveUp'); myDownUntil = 0; }
+});
 function medicOn() { return clsOn() && myClass === 'medic'; }
 const MED_M = { white: new THREE.MeshStandardMaterial({ color: 0xf0efe8, roughness: 0.8 }), red: new THREE.MeshStandardMaterial({ color: 0xd02020, roughness: 0.7 }), dark: new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.6 }), yellow: new THREE.MeshStandardMaterial({ color: 0xe8c020, roughness: 0.6 }) };
 function buildMedkit() {
@@ -585,7 +589,7 @@ document.body.appendChild(downPill);
   // egen status når du er nede
   if (on && !alive && myDownUntil > now) {
     downPill.style.display = 'block';
-    downPill.innerHTML = '⛑️ Du er nede – en sanitet kan gjenopplive deg (' + Math.ceil((myDownUntil - now) / 1000) + ' s)<div style="font-size:13px;opacity:.8">' + (isTouch ? '' : 'Space = gi opp og start ved basen') + '</div>';
+    downPill.innerHTML = '⛑️ Du er nede – en sanitet kan gjenopplive deg (' + Math.ceil((myDownUntil - now) / 1000) + ' s)<div style="font-size:13px;opacity:.8">' + (isTouch ? 'Trykk START for å starte nå' : 'Space = start nå i stedet') + '</div>';
   } else downPill.style.display = 'none';
   // ⛑️-merker over falne lagkamerater (for saniteten)
   const v3 = new THREE.Vector3(), seen = {};
@@ -611,3 +615,28 @@ socket.on('healXp', d => {
   clsToast('⛑️ +' + healXpShown + ' XP for helbreding');
   setTimeout(() => { if (performance.now() - healXpT > 2900) healXpShown = 0; }, 3000);
 });
+
+// ===================================================================
+//  [NY] START-KNAPP (ørkenkartene): når du dør, kommer du ikke tilbake av deg selv. Velg klasse (og startsted på
+//  raffineriet) og trykk ▶ START (eller Space / Enter). Etter 45 sek starter du uansett. Serveren: DEPLOY_SCREEN.
+// ===================================================================
+let deployWaiting = false, deployReadyAt = 0, deployAutoAt = 0;
+socket.on('deployWait', d => { deployWaiting = true; deployReadyAt = performance.now() + ((d && d.min) || 2500); deployAutoAt = performance.now() + ((d && d.max) || 45000); });
+socket.on('respawn', () => { deployWaiting = false; });
+socket.on('map', () => { deployWaiting = false; });
+function deployNow() { if (deployWaiting && performance.now() >= deployReadyAt) socket.emit('deploy'); }
+const deployBtn = document.createElement('div');
+deployBtn.style.cssText = 'position:fixed;bottom:9%;left:50%;transform:translateX(-50%);display:none;padding:10px 34px;border-radius:14px;background:linear-gradient(#ffd54a,#e8a91c);color:#222;font:700 20px Fredoka,sans-serif;z-index:46;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.4);text-align:center;pointer-events:auto';
+document.body.appendChild(deployBtn);
+const deployGo = e => { e.preventDefault(); e.stopPropagation(); deployNow(); };
+deployBtn.addEventListener('click', deployGo); deployBtn.addEventListener('touchstart', deployGo, { passive: false });
+(function deployLoop() {
+  requestAnimationFrame(deployLoop);
+  const show = deployWaiting && !alive && typeof desertOn === 'function' && desertOn();
+  deployBtn.style.display = show ? 'block' : 'none';
+  if (!show) return;
+  const now = performance.now(), wait = Math.ceil((deployReadyAt - now) / 1000), auto = Math.max(0, Math.ceil((deployAutoAt - now) / 1000));
+  const C = CLASSES[myClassNext] || CLASSES.soldier;
+  const html = wait > 0 ? '▶ START om ' + wait + '…' : '▶ START som ' + C.icon + ' ' + C.name + '<div style="font-size:11px;font-weight:600;opacity:.75">' + (isTouch ? '' : 'Space · ') + 'starter selv om ' + auto + ' s</div>';
+  if (deployBtn.dataset.h !== html) { deployBtn.dataset.h = html; deployBtn.innerHTML = html; deployBtn.style.opacity = wait > 0 ? '0.6' : '1'; }
+})();

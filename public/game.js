@@ -1993,6 +1993,7 @@ function addOther(p) {
   root.add(tag);
   scene.add(root);
   others[p.id] = {
+    bot: !!p.bot,                                     // [NY] robot (du kan ta over kjøretøyet hans)
     name: p.name, team: p.team, root, body, tag, alive: p.alive !== false, slide: 0, walk: 0, heldSniper, heldBaz, weapon: 0, shield, prot: 0,
     cur: { x: p.x, y: p.y, z: p.z, yaw: p.yaw },
     target: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }

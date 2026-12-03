@@ -480,7 +480,8 @@ function dvNear() {
   if (!desertOn() || !alive || myDv !== null) return null;
   let best = null, bd = 5.5;
   dvInfo.forEach(v => {
-    if (!v.alive || v.team !== myTeam || (v.driver && (v.kind !== 'tank' || v.gunner))) return;   // [NY] stridsvogn med sjåfør: plass til skytter
+    const botDrv = v.driver && others[v.driver] && others[v.driver].bot && !(v.gunner && others[v.gunner] && !others[v.gunner].bot);   // [NY] en robot kjører: du kan ta over
+    if (!v.alive || v.team !== myTeam || (v.driver && !botDrv && (v.kind !== 'tank' || v.gunner))) return;   // [NY] stridsvogn med sjåfør: plass til skytter
     if (dvIsAir(v.kind) && v.y > 1) return;                                         // flyet er i lufta
     const d = Math.hypot(player.x - v.x, player.z - v.z) - (v.kind === 'jet' ? 3 : v.kind === 'heli' ? 2 : 0);
     if (d < bd) { bd = d; best = v; }
@@ -605,7 +606,7 @@ function updateDesertVehicles(dt) {
     btn = 'GÅ UT';
   } else {
     const n = dvNear();
-    if (n) { txt = (isTouch ? 'Trykk KJØR' : 'Trykk <b>E</b>') + (n.driver ? ' for å skyte maskingeværet på stridsvognen &#128737;&#65039;' : n.kind === 'jet' ? ' for å fly F-16 &#9992;&#65039;' : n.kind === 'heli' ? ' for å fly helikopteret &#128641;' : ' for å kjøre ' + (n.kind === 'tank' ? 'stridsvognen &#128737;&#65039;' : n.kind === 'boat' ? 'båten &#128676;' : 'jeepen &#128665;')); btn = n.driver ? 'SKYTTER' : dvIsAir(n.kind) ? 'FLY' : 'KJØR'; }
+    if (n) { txt = (isTouch ? 'Trykk KJØR' : 'Trykk <b>E</b>') + (n.driver && others[n.driver] && others[n.driver].bot ? ' for å ta over fra roboten 🤖' : n.driver ? ' for å skyte maskingeværet på stridsvognen &#128737;&#65039;' : n.kind === 'jet' ? ' for å fly F-16 &#9992;&#65039;' : n.kind === 'heli' ? ' for å fly helikopteret &#128641;' : ' for å kjøre ' + (n.kind === 'tank' ? 'stridsvognen &#128737;&#65039;' : n.kind === 'boat' ? 'båten &#128676;' : 'jeepen &#128665;')); btn = n.driver ? 'SKYTTER' : dvIsAir(n.kind) ? 'FLY' : 'KJØR'; }
   }
   dvHud.style.display = txt ? 'block' : 'none';
   dvHud.innerHTML = txt;

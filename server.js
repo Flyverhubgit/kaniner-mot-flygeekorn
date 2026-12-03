@@ -1197,7 +1197,7 @@ function spawnFor(team) {
 
 function publicPlayer(p) {
   return { id: p.id, name: p.name, team: p.team, x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.alive, kills: p.kills, deaths: p.deaths,
-    level: p.level || 1, wear: p.wear || [], skins: p.skins || {}, cls: clsOf(p) };   // [NY] nivå, utstyr og våpen-skins, klasse
+    level: p.level || 1, wear: p.wear || [], skins: p.skins || {}, cls: clsOf(p), bot: !!p.isBot };   // [NY] bot: så du ser at du kan ta over kjøretøyet   // [NY] nivå, utstyr og våpen-skins, klasse
 }
 // [NY] Nivå og utstyr kommer fra spilleren (lagret i nettleseren). Bare lovlige verdier slipper gjennom.
 const GEAR_IDS = ['shades', 'cap', 'pirate', 'goldband', 'mask', 'viking', 'tophat', 'crown', 'halo', 'goldfur', 'dinohat', 'sharkhat', 'unihat', 'froggles', 'duckhat', 'kit', 'nobelt', 'norway', 'nor10', 'nor9', 'nor20'];
@@ -4835,14 +4835,16 @@ function bdDrive(v, b, now, dt) {
   v.at = now;
   b.x = v.x; b.y = v.y; b.z = v.z; b.yaw = v.yaw;
 }
+const BOT_DV_WAIT = true;                                            // [NY] ANGRE: false = robotene hopper inn med en gang (som før)
 setInterval(() => {                                                 // sett robotene inn i ledige kjøretøy (hvert sekund)
   if (!BOT_DRIVE || mapName !== 'desert' || intermission || !dvList.length) return;
   const now = Date.now();
   for (const v of dvList) {
     if (!v.alive || DV[v.kind].air || DV[v.kind].boat) continue;   // [NY] bottene kjører ikke båt
-    const humanNear = Object.values(players).some(h => !h.isBot && h.alive && h.team === v.team && Math.hypot(h.x - v.x, h.z - v.z) < 14);
+    const humanNear = Object.values(players).some(h => !h.isBot && h.alive && h.team === v.team && Math.hypot(h.x - v.x, h.z - v.z) < (BOT_DV_WAIT ? 40 : 14));   // [NY] 40 m: la mennesker rekke fram
+    if (v.driver) v.freeSince = 0; else if (!v.freeSince) v.freeSince = now;
     const free = b => b && b.isBot && b.alive && !b.vehicle && !b.huey && !b.chute && b.team === v.team && Math.hypot(b.x - v.x, b.z - v.z) < 35;
-    if (!v.driver && !humanNear) {
+    if (!v.driver && !humanNear && (!BOT_DV_WAIT || now - v.freeSince > 25000)) {   // [NY] robotene venter 25 sek på et ledig kjøretøy
       const b = Object.values(players).find(free);
       if (b) { v.driver = b.id; b.vehicle = 'dv'; b.dv = v.id; v.at = now; v.bot = null; b.target = null; }
     } else if (v.driver && players[v.driver] && players[v.driver].isBot && !v.gunner && (v.kind === 'tank' || (DV_SEATS && v.kind === 'jeep'))) {
@@ -5107,7 +5109,28 @@ function medicRevive(m, t) {                          // [NY] felles for mennesk
   io.to(t.id).emit('revivedBy', { name: m.name });
   return true;
 }
+// [NY] DEPLOY_SCREEN (ørkenkartene): mennesker kommer ikke tilbake av seg selv – du velger klasse/startsted og trykker
+// START (Space). Etter 45 sek starter du uansett. ANGRE: DEPLOY_SCREEN = false (3 sek som før)
+var DEPLOY_SCREEN = true, DEPLOY_MIN_MS = 2500, DEPLOY_MAX_MS = 45000;
+io.on('connection', socket => {
+  socket.on('deploy', () => {
+    const p = players[socket.id], now = Date.now();
+    if (!p || p.alive || !p.deployWait || now - (p.diedAt || 0) < DEPLOY_MIN_MS) return;
+    if (p.downedUntil > now) { p.downedUntil = 0; io.emit('undowned', { id: p.id }); }   // (gi opp å vente på saniteten)
+    respawn(p);
+  });
+});
+{
+  const respawnDeploy = respawn;
+  respawn = function (p) { if (p) p.deployWait = false; return respawnDeploy.apply(this, arguments); };
+}
 function respawnDelay(t) {
+  const deploy = DEPLOY_SCREEN && mapName === 'desert' && !t.isBot && TEAMS.includes(t.team);
+  if (deploy) { t.deployWait = true; t.diedAt = Date.now(); io.to(t.id).emit('deployWait', { min: DEPLOY_MIN_MS, max: DEPLOY_MAX_MS }); }
+  const d = respawnDelayBase(t);
+  return deploy ? DEPLOY_MAX_MS : d;
+}
+function respawnDelayBase(t) {
   if (MEDIC_ON && mapName === 'desert' && TEAMS.includes(t.team) && medicNear(t)) {
     t.downedUntil = Date.now() + MEDIC_DOWN_MS;
     io.emit('downed', { id: t.id, team: t.team, p: [+t.x.toFixed(2), +((t.y || 0)).toFixed(2), +t.z.toFixed(2)], ms: MEDIC_DOWN_MS });
