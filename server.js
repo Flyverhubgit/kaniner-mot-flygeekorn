@@ -137,13 +137,38 @@ const TERR = {};                                                  // [NY] myke b
 function terrOf(m) { if (m in TERR) return TERR[m]; const V = VOX[m]; TERR[m] = V && V.LIB && V.LIB.HILLS && typeof V.LIB.terrain === 'function' ? V.LIB.terrain(V.pristine) : null; return TERR[m]; }
 function terrH(x, z) { const T = terrOf(mapName); return T ? T.h(x, z) : 0; }
 // [NY] Ørkenens to utseender: 'desert' (landsbyen) og 'refinery' (Oljeraffineriet). Bygger alt på nytt ved bytte.
-function setDesertLayout(l) {
-  if (DM.LAYOUT !== l) {
-    DM.setLayout(l);
+// [NY] DESERT_CACHE: hvert utseende bygges bare én gang og huskes (blokker, bakker, robotkart, rekvisitter).
+// Raffineriet bygges når serveren starter, så byttet i loungen går med en gang (Render-serveren brukte 10+ sek og
+// "Oljeraffineriet om 0…" ble stående). ANGRE: DESERT_CACHE_ON = false (bygger på nytt hver gang, som før).
+const DESERT_CACHE_ON = true, DESERT_CACHE = {}, DESERT_NAVP = {};
+function desertSnap() {
+  DESERT_CACHE[DM.LAYOUT] = { vox: VOX.desert, terr: terrOf('desert'), dterr: desertTerr, props: DM.PROPS.slice(), cq: DM.CQ.slice() };
+}
+function navClone(N) { const o = Object.assign({}, N); o.ok = Uint8Array.from(N.ok); o.hy = Float32Array.from(N.hy); o.th = Float32Array.from(N.th); for (const k of Object.keys(o)) if (k.startsWith('okW')) delete o[k]; return o; }
+function desertNavPrebuild() {                         // rent robotkart for utseendet som er aktivt nå (klossene er hele)
+  const was = mapName; mapName = 'desert';
+  try { navBuild(); DESERT_NAVP[DM.LAYOUT] = navClone(nav); } finally { mapName = was; if (was !== 'desert') { nav = null; navMapName = ''; } }
+}
+function desertSwitch(l) {
+  if (DM.LAYOUT === l) return;
+  if (DESERT_CACHE_ON) desertSnap();
+  DM.setLayout(l);
+  const c = DESERT_CACHE_ON && DESERT_CACHE[l];
+  if (c) {
+    VOX.desert = c.vox; resetVox('desert');
+    DM.PROPS.length = 0; c.props.forEach(q => DM.PROPS.push(q)); DM.CQ.length = 0; c.cq.forEach(q => DM.CQ.push(q));
+    TERR.desert = c.terr; desertTerr = c.dterr;
+    const np = DESERT_NAVP[l];
+    if (np) { nav = navClone(np); navMapName = 'desert'; navDirty = false; navMarks = []; navUnknown = false; navAt = Date.now(); } else nav = null;   // klossene er hele igjen = det rene kartet
+  } else {
     VOX.desert = makeVox(DM); resetVox('desert');
     delete TERR.desert; desertTerr = DM.HILLS ? DM.terrain(VOX.desert.pristine) : null;
     nav = null;
   }
+}
+function setDesertLayout(l) {
+  if (DM.LAYOUT !== l) desertSwitch(l);
+  else if (DESERT_CACHE_ON && DESERT_NAVP[l]) { nav = navClone(DESERT_NAVP[l]); navMapName = 'desert'; navDirty = false; navMarks = []; navUnknown = false; navAt = Date.now(); }   // [NY] rent robotkart med en gang
   if (typeof GM_TRUCK !== 'undefined') GM_TRUCK.z = 214.5 + DM.BDZ;
   io.emit('desertLayout', { l: DM.LAYOUT });
 }
@@ -3665,6 +3690,11 @@ setInterval(() => {
 }, BOT_TICK);
 
 server.listen(PORT, () => {
+  if (DESERT_CACHE_ON) setTimeout(() => {                     // [NY] bygg raffineriet på forhånd (ingen spillere ennå)
+    try { const t = Date.now(), was = DM.LAYOUT, other = was === 'refinery' ? 'desert' : 'refinery';
+      desertNavPrebuild(); desertSwitch(other); terrOf('desert'); desertNavPrebuild();
+      desertSwitch(was); console.log('🏭 Begge ørken-utseendene er klare (' + (Date.now() - t) + ' ms)'); } catch (e) { console.error('forhåndsbygging feilet', e); }
+  }, 1500);
   console.log('');
   console.log('  Kaniner mot Flygeekorn kjorer!');
   console.log('  Pa denne PC-en:  http://localhost:' + PORT);
