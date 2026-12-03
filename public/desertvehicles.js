@@ -283,7 +283,7 @@ function dvCell(x, y, z) {                             // klossen her (0 = luft)
 // Kan kjøretøyet stå her? Gir ny høyde (kan kjøre opp ett trinn, f.eks. dyner), eller null = stopp.
 function dvFit(x, z, yaw, y, spec, tank) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
-  let top = 0;
+  let top = typeof crActive === 'function' && crActive() ? -99 : 0;   // [NY] KRATERE: bakken kan ligge under 0
   const pts = [];
   for (let a = -spec.hl; a <= spec.hl + 0.01; a += spec.hl / 3) for (let b = -spec.hw; b <= spec.hw + 0.01; b += spec.hw) {
     pts.push([x + b * c + a * s, z - b * s + a * c]);   // lokal (b sidelengs, a langs) -> verden

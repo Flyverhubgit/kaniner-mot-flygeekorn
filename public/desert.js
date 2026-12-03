@@ -22,6 +22,7 @@ function dBox(w, h, d, x, y, z, color, opts) {
 }
 const desertTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; };
 
+const DESERT_FAR_RING = true;                                    // [NY] KRATERE: false = sanden utenfor ligger under hele kartet som før
 // ---------- Sand, oaser, kanter og fjell i horisonten ----------
 function desertScenery() {
   const desertGroup = desertScene, REF = DESERT.LAYOUT === 'refinery';   // [NY] alt under her havner i desertScene
@@ -34,8 +35,16 @@ function desertScenery() {
   g.position.y = -0.1; g.receiveShadow = true; desertGroup.add(g);   // (treffes av skudd – det er bakken)
   if (DESERT.HILLS) { g.visible = false; g.raycast = () => {}; }   // [NY] deserthills.js lager bakken med bakker i stedet
   // Sand langt utenfor kartet (så du ikke ser kanten)
+  if (DESERT_FAR_RING && DESERT.HILLS) {                     // [NY] KRATERE: sanden utenfor er en ramme rundt kartet (ikke under), så hullene i bakken synes
+    const farMat = new THREE.MeshStandardMaterial({ color: 0xb89a6a, roughness: 1 }), x0 = DESERT.X0, x1 = DESERT.X0 + DESERT.NX, z0 = DESERT.Z0, z1 = DESERT.Z0 + DESERT.NZ, E = 1200;
+    [[-E, x0, -E, E], [x1, E, -E, E], [x0, x1, -E, z0], [x0, x1, z1, E]].forEach(([a, b, c, d]) => {
+      const s = new THREE.Mesh(new THREE.PlaneGeometry(b - a, d - c), farMat);
+      s.rotation.x = -Math.PI / 2; s.position.set((a + b) / 2, -0.25, (c + d) / 2); s.raycast = () => {}; desertGroup.add(s);
+    });
+  } else {
   const far = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshStandardMaterial({ color: 0xb89a6a, roughness: 1 }));
   far.rotation.x = -Math.PI / 2; far.position.y = -0.25; far.raycast = () => {}; desertGroup.add(far);
+  }
   // Oasene: blått vann med en grønn kant
   DESERT.OASES.forEach(o => {
     const grass = new THREE.Mesh(new THREE.CircleGeometry(o.r + 4, 40), new THREE.MeshStandardMaterial({ color: 0x8aa04a, roughness: 1 }));

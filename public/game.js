@@ -665,7 +665,7 @@ function updatePlayer(dt) {
 
   // Bakke / trinn
   const g = groundAt(player.x, player.z, oldFeet);
-  if (player.vy <= 0 && player.onGround && newFeet > g && newFeet - g < 0.45 && typeof desertH === 'function' && desertH(player.x, player.z) > 0.01) newFeet = g;   // [NY] følg bakken ned en bakke (ikke sveve)
+  if (player.vy <= 0 && player.onGround && newFeet > g && newFeet - g < 0.45 && typeof desertH === 'function' && (desertH(player.x, player.z) > 0.01 || (typeof crActive === 'function' && crActive() && g < -0.01))) newFeet = g;   // [NY] følg bakken ned en bakke (ikke sveve). + ned i kratere
   if (player.vy <= 0 && newFeet <= g) {
     // [FIKS] Gikk opp et trinn (inntil én kloss)? La kameraet gli opp i stedet for å hoppe 1 m på ett bilde.
     const up = g - oldFeet;

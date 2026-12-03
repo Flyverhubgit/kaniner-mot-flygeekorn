@@ -174,6 +174,39 @@ function setDesertLayout(l) {
 }
 const VOX = { castle: makeVox(CM), farm: makeVox(FM), sea: makeVox(SM), medieval: makeVox(MM), west: makeVox(WM), dragon: makeVox(JM), desert: makeVox(DM), pirate: makeVox(PM), jungle: makeVox(JGM) };
 if (DM.HILLS) desertTerr = DM.terrain(VOX.desert.pristine);   // [NY] bakkene (lages én gang)
+// ---------- [NY] KRATERE 💥🕳️: smell nær bakken graver et hull (ørkenen + raffineriet) ----------
+// Hvert 'boom' nær bakken senker bakken (DM.dent). Lista sendes til nye spillere, og tømmes ved ny runde / bane.
+// Størrelse fra smellets "big": granat ca. 2 m bred skål, stridsvogn ca. 4 m, GMLRS ca. 6 m. ANGRE: CRATERS = false
+const CRATERS = true, CRATER_LIST_MAX = 2000;
+let craterList = [];
+function craterFromBoom(d) {
+  if (!CRATERS || mapName !== 'desert' || !desertTerr || !d || !d.p || d.holy || d.space) return;
+  if (craterList.length >= CRATER_LIST_MAX) return;
+  const b = Math.max(1, Math.min(6, +d.big || 1)), x = +(+d.p[0]).toFixed(1), z = +(+d.p[2]).toFixed(1);
+  if (!isFinite(x) || !isFinite(z)) return;
+  if ((+d.p[1] || 0) - desertTerr.h(x, z) > 1.5 + b * 0.3) return;   // i lufta: ingen hull
+  const r = +Math.min(6, 1.3 + b * 0.85).toFixed(2), dd = +Math.min(2, 0.3 + b * 0.3).toFixed(2);
+  if (!DM.dent(desertTerr, x, z, r, dd)) return;
+  const c = { x, z, r, d: dd };
+  craterList.push(c);
+  io.emit('crater', c);
+  navDirty = true;                                                 // robotene ser den nye bakken
+  if (typeof navMark === 'function') navMark(x - r * 1.4 - 2, z - r * 1.4 - 2, x + r * 1.4 + 2, z + r * 1.4 + 2);
+}
+function craterReset() {
+  if (!craterList.length) return;
+  craterList = [];
+  DM.craterReset(desertTerr);
+  io.emit('craters', []);
+}
+if (CRATERS) {                                                     // alle 'boom' går gjennom her
+  const ioEmit0 = io.emit.bind(io);
+  io.emit = function (ev, d, ...rest) {
+    const out = ioEmit0(ev, d, ...rest);
+    if (ev === 'boom') try { craterFromBoom(d); } catch (e) { console.warn('krater', e); }
+    return out;
+  };
+}
 function resetVox(name) {
   const V = VOX[name];
   if (!V) return;
@@ -182,6 +215,7 @@ function resetVox(name) {
   V.gone = [];
   if (name === 'jungle' && typeof jgTreeDmg !== 'undefined') jgTreeDmg.clear();   // [NY] ny runde: friske trær
   V.built = [];                                     // [NY] byggeklosser forsvinner ved ny runde
+  if (name === 'desert') craterReset();             // [NY] kraterne fylles igjen
 }
 resetVox('castle'); resetVox('farm'); resetVox('sea'); resetVox('medieval'); resetVox('west'); resetVox('dragon'); resetVox('desert'); resetVox('pirate'); resetVox('jungle');
 // [NY] "Horde"-baner: alle spillerne sammen mot monstre (kyllingfarmen og dyphavsbasen)
@@ -1329,6 +1363,7 @@ io.on('connection', socket => {
       lastResult                                       // [NY] forrige runde (skjermen i loungen)
     });
     socket.emit('weather', { m: weatherNow });       // [NY] vær og tid på døgnet
+    if (CRATERS && mapName === 'desert' && craterList.length) socket.emit('craters', craterList);   // [NY] hullene som allerede er sprengt
     socket.emit('holy', holyState());                 // [NY] hvor er ferskenen?
     socket.emit('fleet', fleetState());               // [NY] moderskipene
     if (farmActive()) {                               // [NY] kyllingfarmen: bølge, tønner, gullegg

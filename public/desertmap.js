@@ -362,6 +362,22 @@
     });
     OASES.forEach(o => flatZones.push([o.x, o.z, o.r + 12, o.r + 12]));
     const bridgeList = PROPS.filter(p => p.k === 'bridge');
+    const DK = new Float32Array(TN * TN);                           // [NY] KRATERE: hvor mye bakken kan synke her (0 = aldri: hus, veier, rullebane, vann)
+    for (let i = 0; i < TN; i++) for (let j = 0; j < TN; j++) {
+      const x = X0 + i * TS, z = Z0 + j * TS;
+      let dk = ss(3, 7, dist[i * TN + j]) * ss(2, 8, BOUND - Math.max(Math.abs(x), Math.abs(z)));
+      for (const s of [1, -1]) {
+        const rx = s * x, rz = s * z;
+        if (rx > RUNWAY.x0 - 3 && rx < RUNWAY.x1 + 3 && rz > RUNWAY.z0 - 3 && rz < RUNWAY.z1 + 3) dk = 0;
+        if (Math.hypot(rx - HELIPAD.x, rz - HELIPAD.z) < HELIPAD.r + 3) dk = 0;
+      }
+      for (const o of OASES) if (Math.hypot(x - o.x, z - o.z) < o.r + 4) dk = 0;
+      if (x > SEA_X - 16) dk = 0;
+      if (LAYOUT === 'refinery' && dk > 0) for (const r of roadSegs) { const ax = r.x1 - r.x0, az = r.z1 - r.z0, L2 = ax * ax + az * az || 1, t = Math.max(0, Math.min(1, ((x - r.x0) * ax + (z - r.z0) * az) / L2)); dk = Math.min(dk, ss(r.w / 2 + 0.5, r.w / 2 + 3, Math.hypot(x - r.x0 - ax * t, z - r.z0 - az * t))); }
+      if (RIVER.on && Math.abs(riverS(x, z)) < RIVER.W / 2 + 4) dk = 0;
+      for (const b of bridgeList) if (Math.hypot(x - b.x, z - b.z) < 40 && Math.abs((x - b.x) * b.nx + (z - b.z) * b.nz) < b.w / 2 + 3) dk = 0;
+      DK[i * TN + j] = dk;
+    }
     for (let i = 0; i < TN; i++) for (let j = 0; j < TN; j++) {
       const x = X0 + i * TS, z = Z0 + j * TS;
       let h = 0, roadK = 1;
@@ -396,10 +412,31 @@
       const i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, k = i * TN + j;
       return (H[k] * (1 - a) + H[k + TN] * a) * (1 - b) + (H[k + 1] * (1 - a) + H[k + TN + 1] * a) * b;
     }
-    return { H, TS, TN, TNX: TN, TNZ: TN, X0, Z0, h, list: hillList.slice() };
+    return { H, DK, TS, TN, TNX: TN, TNZ: TN, X0, Z0, h, list: hillList.slice() };
   }
+  // ---------- [NY] KRATERE 💥🕳️: eksplosjoner graver hull i bakken (samme regning på serveren og i nettleseren) ----------
+  // dent(T, x, z, r, d): senk bakken som en skål (radius r, dybde d) med en liten kant rundt. Gir [i0, i1, j0, j1] som ble endret.
+  // Aldri dypere enn CRATER_MAX under den opprinnelige bakken, og aldri der DK = 0. craterReset(T): bakken som ny.
+  const CRATER_MAX = 2.2;
+  function dent(T, x, z, r, d) {
+    if (!T || !T.DK || !(r > 0) || !(d > 0)) return null;
+    const { H, DK, TN, TS, X0, Z0 } = T;
+    if (!T.H0) T.H0 = Float32Array.from(H);
+    const H0 = T.H0, R = r * 1.4;
+    const i0 = Math.max(1, Math.floor((x - R - X0) / TS)), i1 = Math.min(TN - 2, Math.ceil((x + R - X0) / TS));
+    const j0 = Math.max(1, Math.floor((z - R - Z0) / TS)), j1 = Math.min(TN - 2, Math.ceil((z + R - Z0) / TS));
+    if (i0 > i1 || j0 > j1) return null;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const k = i * TN + j, dk = DK[k]; if (!(dk > 0)) continue;
+      const dx = X0 + i * TS - x, dz = Z0 + j * TS - z, q = (dx * dx + dz * dz) / (r * r);
+      if (q < 1) { const f = 1 - q; H[k] = Math.max(H0[k] - CRATER_MAX, H[k] - d * f * dk); }
+      else if (q < 1.96) { const u = (q - 1) / 0.96, b = 4 * u * (1 - u); H[k] = Math.min(H0[k] + 0.35, H[k] + d * 0.16 * b * dk); }   // kanten (litt jord kastet opp)
+    }
+    return [i0, i1, j0, j1];
+  }
+  function craterReset(T) { if (T && T.H0) T.H.set(T.H0); }
 
-  const api = { RIVER, riverX, riverS, inRiver, inReeds, NX, NY, NZ, X0, Z0, T, INFO, idx, build, SPAWNS, OASES, BOUND, RADIO, RUNWAY, HELIPAD, HILLS, terrain, CQ, PROPS, LAYOUT, BDZ, SEA_X, HIDE_T: [] };
+  const api = { dent, craterReset, CRATER_MAX, RIVER, riverX, riverS, inRiver, inReeds, NX, NY, NZ, X0, Z0, T, INFO, idx, build, SPAWNS, OASES, BOUND, RADIO, RUNWAY, HELIPAD, HILLS, terrain, CQ, PROPS, LAYOUT, BDZ, SEA_X, HIDE_T: [] };
   // [NY] BYTT UTSEENDE: 'desert' (480 x 480, landsbyen) eller 'refinery' (1000 x 1000, oljeraffineriet med erobring)
   const BASE0 = { SP: Object.assign({}, SPAWNS.bunny), RW: Object.assign({}, RUNWAY), HP: Object.assign({}, HELIPAD), RD: Object.assign({}, RADIO), OA: OASES.map(o => Object.assign({}, o)) };
   function setLayout(name) {

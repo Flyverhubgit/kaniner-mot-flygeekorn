@@ -36,14 +36,29 @@ function phReset() {
   phStatic = new Map(); phMap = typeof currentMap !== 'undefined' ? currentMap : '';
   // bakken (y = 0) overalt
   phFixed = phWorld.createRigidBody(RAP.RigidBodyDesc.fixed());   // [FIKS] én felles fast kropp for alle vegger/klosser (var én per kloss)
-  phWorld.createCollider(RAP.ColliderDesc.cuboid(2000, 0.5, 2000).setTranslation(0, -0.5, 0).setFriction(0.9).setCollisionGroups(PH_G_WORLD), phFixed);
   const HT = typeof hillTerr === 'function' ? hillTerr(phMap) : null;   // [NY] myke bakker som høydefelt (kjøretøy, granater, biter) – alle baner med bakker
-  if (HT) try {
-    const nx = HT.TNX - 1, nz = HT.TNZ - 1;
-    phWorld.createCollider(RAP.ColliderDesc.heightfield(nz, nx, HT.H, { x: nx * HT.TS, y: 1, z: nz * HT.TS }).setTranslation(HT.X0 + nx * HT.TS / 2, 0, HT.Z0 + nz * HT.TS / 2).setFriction(0.9).setCollisionGroups(PH_G_WORLD), phFixed);
-  } catch (e) { console.warn('heightfield', e); }
+  const floorY = HT && HT.DK ? -(PH_CRATER_FLOOR) : 0;            // [NY] KRATERE: gulvet under bakken senkes, så hullene kan brukes (høydefeltet er bakken)
+  phWorld.createCollider(RAP.ColliderDesc.cuboid(2000, 0.5, 2000).setTranslation(0, floorY - 0.5, 0).setFriction(0.9).setCollisionGroups(PH_G_WORLD), phFixed);
+  phHillCol = null;
+  if (HT) phHillsMake(HT);
   phRags.forEach(rg => rg.dead = true); phRags.length = 0;
   if (typeof phDebrisReset === 'function') phDebrisReset();
+}
+// [NY] høydefeltet for bakkene (eget, så kraterne kan bytte det ut uten å nullstille resten av fysikken)
+const PH_CRATER_FLOOR = 3;
+let phHillCol = null;
+function phHillsMake(HT) {
+  try {
+    const nx = HT.TNX - 1, nz = HT.TNZ - 1;
+    phHillCol = phWorld.createCollider(RAP.ColliderDesc.heightfield(nz, nx, HT.H, { x: nx * HT.TS, y: 1, z: nz * HT.TS }).setTranslation(HT.X0 + nx * HT.TS / 2, 0, HT.Z0 + nz * HT.TS / 2).setFriction(0.9).setCollisionGroups(PH_G_WORLD), phFixed);
+  } catch (e) { console.warn('heightfield', e); }
+}
+function phHillsRefresh() {                       // bakken har endret seg (krater): lag høydefeltet på nytt
+  if (!phReady() || phMap !== (typeof currentMap !== 'undefined' ? currentMap : '')) return;
+  const HT = typeof hillTerr === 'function' ? hillTerr(phMap) : null;
+  if (!HT) return;
+  if (phHillCol) { try { phWorld.removeCollider(phHillCol, false); } catch (e) {} phHillCol = null; }
+  phHillsMake(HT);
 }
 // legg inn faste vegger/gulv/klosser innenfor r meter fra (x, y, z) – bare én gang hver
 function phArea(x, y, z, r) {
