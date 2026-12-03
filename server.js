@@ -3489,12 +3489,22 @@ function navStraight(N, a, b) {                  // er det gåbart hele veien i 
   return true;
 }
 let navBudget = 0;                                 // maks noen få rutesøk per runde (sparer serveren)
+// [NY] BOT_GO_LEGS: på det store raffinerikartet går lange turer i etapper (ca. 150 m), og et søk som feiler
+// prøves ikke igjen før etter 3 sek (før ble det prøvd hver runde = mye CPU). ANGRE: BOT_GO_LEGS = false
+const BOT_GO_LEGS = true;
 function botGo(b, x, z) {
   if (navBudget <= 0) { b.route = [[x, z]]; b.routeLazy = true; return; }
+  const now = Date.now();
+  if (BOT_GO_LEGS && b.routeRetryAt > now) { b.route = [[x, z]]; b.routeLazy = true; return; }
   navBudget--;
-  const p = navPath(b.x, b.z, x, z, mapName === 'desert' ? 15000 : 30000);
+  let p = null;
+  const d = Math.hypot(x - b.x, z - b.z), big = BOT_GO_LEGS && mapName === 'desert' && DM.LAYOUT === 'refinery' && d > 170;
+  if (big) {
+    for (const L of [150, 110, 70]) { p = navPath(b.x, b.z, b.x + (x - b.x) / d * L, b.z + (z - b.z) / d * L, 6000); if (p && p.length) break; }
+  } else p = navPath(b.x, b.z, x, z, mapName === 'desert' ? 15000 : 30000);
   b.route = p && p.length ? p : [[x, z]];
-  b.routeLazy = !p;
+  b.routeLazy = !p;                                                   // (etappe ferdig = ruta er tom = han velger målet på nytt og får neste etappe)
+  if (BOT_GO_LEGS) b.routeRetryAt = p ? 0 : now + 3000;
 }
 // Finn dekning: et sted i nærheten der fienden ikke ser deg
 function botFindCover(b, t) {
