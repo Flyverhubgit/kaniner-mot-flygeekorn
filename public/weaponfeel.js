@@ -36,17 +36,20 @@ function wfSpread(sn) {
   return s;
 }
 
+const WF_SETTLE = true, WF_SETTLE_BACK = 0.95;   // [NY] rekylen legger seg: 95 % av klatringen kommer ned igjen når du slipper. false = som før (55 % av sparket)
+let wfPitchSeen = null;
 if (WF_ON) {
   const wfShootOld = shoot;
   shoot = function () {
-    const before = weapon && weapon.mag, cd = fireCooldown;
+    const before = weapon && weapon.mag, cd = fireCooldown, p0 = player.pitch;
     const r = wfShootOld.apply(this, arguments);
+    const climbed = player.pitch - p0;                            // [NY] WF_SETTLE: klatringen fra selve skuddet (game.js)
     const G = wfGun();
     if (G && (weapon.mag < before || fireCooldown > cd + 0.001) && !(typeof dvBusy === 'function' && dvBusy())) {   // et skudd gikk av
       const m = wfMod(), k = G.kick * m;
       player.pitch = Math.min(1.45, player.pitch + k);
       player.yaw += (Math.random() - 0.5) * 2 * G.side * m;
-      wfRec += k * 0.55;                                          // denne delen kommer ned igjen
+      wfRec += WF_SETTLE ? (k + Math.max(0, climbed)) * WF_SETTLE_BACK : k * 0.55;   // denne delen kommer ned igjen
       wfPunch = Math.min(0.12, wfPunch + G.back);
       wfLastShot = wfT; wfLower = 0;                              // våpenet opp med en gang
     }
@@ -60,6 +63,12 @@ if (WF_ON) {
     const sp = Math.hypot(player.x - wfPX, player.z - wfPZ) / Math.max(dt, 0.001); wfPX = player.x; wfPZ = player.z;
     wfSpeed += (Math.min(sp, 20) - wfSpeed) * Math.min(1, dt * 8);
     // rekyl: en del kommer ned igjen like etter skuddene
+    if (WF_SETTLE) {                                              // [NY] siktet glir tilbake ned dit du startet (litt også mens du skyter)
+      if (wfPitchSeen !== null && player.pitch < wfPitchSeen) wfRec = Math.max(0, wfRec - (wfPitchSeen - player.pitch));   // du drar ned selv: ikke dra ned to ganger
+      const since = wfT - wfLastShot, rate = since > 0.12 ? 8 : since > 0.04 ? 2.5 : 0;
+      if (wfRec > 0 && rate) { const d = wfRec * Math.min(1, dt * rate); player.pitch -= d; wfRec -= d; if (wfRec < 1e-4) wfRec = 0; }
+      wfPitchSeen = player.pitch;
+    } else
     if (wfRec > 0 && wfT - wfLastShot > 0.07) { const d = wfRec * Math.min(1, dt * 7); player.pitch -= d; wfRec -= d; if (wfRec < 1e-4) wfRec = 0; }
     // løpestilling
     const ads = scoped || (wfAds);

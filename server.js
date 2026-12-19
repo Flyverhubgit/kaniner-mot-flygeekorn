@@ -1289,7 +1289,7 @@ function applyDamage(p, t, dmg, head, weapon) {
     if (p.streak === 3 || p.streak === 5 || p.streak === 10 || (p.streak > 10 && p.streak % 5 === 0)) {
       io.emit('streak', { name: p.name, team: p.team, n: p.streak });
     }
-    io.emit('kill', { killer: p.id, killerName: p.name, killerTeam: p.team, victim: t.id, victimName: t.name, victimTeam: t.team, head, weapon, score });
+    io.emit('kill', { killer: p.id, killerName: p.name, killerTeam: p.team, victim: t.id, victimName: t.name, victimTeam: t.team, head, weapon, score, wid: (weapon === 'gun' || weapon === 'sniper') ? (p.isBot ? p.dw : p.lastWid) : undefined });   // [NY] wid: hvilket våpen (ikonet i drapslisten)
     if (!(farmActive() && farm.state === 'fight') && !(dragonMap() && dragonGame && dragonGame.state === 'fight')) setTimeout(() => { if (players[t.id] && !t.alive) respawn(t); }, typeof respawnDelay === 'function' ? respawnDelay(t) : RESPAWN_SECONDS * 1000);
   }
 }
@@ -1430,6 +1430,7 @@ io.on('connection', socket => {
 
   // Treff: klienten sier hvem den traff
   socket.on('hit', d => {
+    if (players[socket.id] && d && typeof d.weapon === 'string' && d.weapon.length < 20) players[socket.id].lastWid = d.weapon;   // [NY] for ikonet i drapslisten
     const p = players[socket.id];
     if (!p || !p.alive || intermission || !d) return;
     if (hordeMap() || mapName === 'lobby' || mapName === 'dragon') return;     // [NY] kyllingfarmen/dyphavet/dragetempelet: samme lag. Loungen: ingen skade

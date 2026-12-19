@@ -5,6 +5,7 @@
 //  og en kjempeseng med bok-trapp på hver side (snikskytter-plass).
 //  Banene byttes hver runde. (Lastes etter game.js og underworld.js.)
 // ===================================================================
+const DESERT_HAZE = true;   // [NY] dis i det fjerne på ørkenen: tåka begynner nærmere (35 m) og blir gradvis tykkere (helt ved 480 m). false = som før
 
 let currentMap = 'temple';
 const roomGroup = new THREE.Group();
@@ -141,8 +142,8 @@ function applyMap() {
   sun.castShadow = !sea;                    // [NY] ytelse: ingen skygger under vann (synes knapt i mørket)
   scene.background.setHex(sky);
   scene.fog.color.setHex(sky);
-  scene.fog.near = pir ? 110 : des ? 110 : drag ? 90 : west ? 90 : med ? 40 : lobby ? 200 : sea ? 14 : farm ? 30 : space ? 450 : big ? 140 : 70;      // [NY] dyphavet: tett tåke, ser ikke langt
-  scene.fog.far = pir ? 380 : des ? 430 : drag ? 320 : west ? 300 : med ? 175 : lobby ? 400 : sea ? 85 : farm ? 125 : space ? 1500 : big ? 340 : 150;
+  scene.fog.near = pir ? 110 : des ? (DESERT_HAZE ? 35 : 110) : drag ? 90 : west ? 90 : med ? 40 : lobby ? 200 : sea ? 14 : farm ? 30 : space ? 450 : big ? 140 : 70;      // [NY] dyphavet: tett tåke, ser ikke langt
+  scene.fog.far = pir ? 380 : des ? (DESERT_HAZE ? 480 : 430) : drag ? 320 : west ? 300 : med ? 175 : lobby ? 400 : sea ? 85 : farm ? 125 : space ? 1500 : big ? 340 : 150;
   renderer.setClearColor(sky);
   camera.far = space ? 2000 : des ? 650 : big ? 400 : 200;   // [NY] ørkenen: ser langt
   camera.updateProjectionMatrix();

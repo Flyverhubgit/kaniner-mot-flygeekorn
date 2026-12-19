@@ -2097,7 +2097,7 @@ function updateHud(dt) {
   document.getElementById('foamview').style.display = alive && foamH > 0 && eyeY < foamH ? 'block' : 'none';
 
   // Poengtavle (hold Tab)
-  if (keys['Tab']) {
+  if (keys['Tab'] && !(typeof PRO_SCORE !== 'undefined' && PRO_SCORE)) {   // [NY] PRO_SCORE (prolook.js) tegner sin egen tavle
     scoreboardEl.style.display = 'block';
     let html = '';
     ['bunny', 'squirrel'].forEach(team => {
