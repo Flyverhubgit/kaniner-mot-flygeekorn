@@ -6,7 +6,7 @@
 //  Slå av: REFINERY_PROPS = false (da ser du bare klossene).
 // ===================================================================
 const REFINERY_PROPS = true;
-let refPropGroup = null, refPumps = [], refFlames = [], refFires = [];
+let refPropGroup = null, refPumps = [], refFlames = [], refFires = [], refPropObjs = [];
 // [NY] Røyk: myke grå/svarte skyer som stiger og blir større (gjenbrukes)
 const REF_SMOKE_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
   const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.5, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -31,7 +31,7 @@ function refFire(G, x, y, z, big, dark) {
 }
 
 function refineryPropsBuild() {
-  refPumps = []; refFlames = [];
+  refPumps = []; refFlames = []; refFires = [];   // [FIKS] brannene fra forrige gang ble aldri fjernet fra lista
   if (refPropGroup && refPropGroup.parent) refPropGroup.parent.remove(refPropGroup);   // (desertScene tømmes av desert.js)
   refPropGroup = null;
   if (!REFINERY_PROPS || DesertMap.LAYOUT !== 'refinery') return;
@@ -43,7 +43,15 @@ function refineryPropsBuild() {
   const add = (geo, m, x, y, z, shadow) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = !!shadow && !isTouch; o.receiveShadow = true; o.raycast = () => {}; G.add(o); return o; };
   const yAt = (x, z) => (typeof desertH === 'function' && DESERT_TERR ? DESERT_TERR.h(x, z) : 0);
 
-  DesertMap.PROPS.forEach(p => {
+  refPropObjs = [];
+  DesertMap.PROPS.forEach((p, pi) => {
+    const n0 = G.children.length, f0 = refFires.length;   // [NY] husk hvilke deler som hører til hvilken ting (store smell: destroyfx.js)
+    refPropBody(p, pi, G, M, add, mat, yAt);
+    refPropObjs[pi] = { objs: G.children.slice(n0), fires: refFires.slice(f0) };
+  });
+}
+function refPropBody(p, pi, G, M, add, mat, yAt) {
+  {
     if (p.k === 'tank') {                                 // oljetank: vegg, litt mørkere tak, stripe
       const m = mat(p.c), y0 = p.y0 || 0;
       add(new THREE.CylinderGeometry(p.r, p.r, p.h, 40, 1, true), m, p.x, y0 + p.h / 2, p.z, true).material.side = THREE.DoubleSide;
@@ -102,7 +110,7 @@ function refineryPropsBuild() {
       for (let k = 0; k < n; k++) { d.position.set(p.x0 + k * 0.9 + 0.45, 0.1, p.z); d.updateMatrix(); sl.setMatrixAt(k, d.matrix); }
       sl.receiveShadow = true; sl.raycast = () => {}; G.add(sl);
     }
-  });
+  }
 }
 
 // ---------- Hver ramme: pumpene vipper, faklene blafrer ----------

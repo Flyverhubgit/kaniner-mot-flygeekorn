@@ -162,6 +162,7 @@
       if (dir === 'x') { box(x - 10, x + 30, 24, 24, z, z + 1, T.STEEL); box(x - 10, x - 7, 21, 23, z, z + 1, T.CONC); box(x + 18, x + 18, 14, 23, z, z, T.STEEL); }
       else { box(x, x + 1, 24, 24, z - 10, z + 30, T.STEEL); box(x, x + 1, 21, 23, z - 10, z - 7, T.CONC); box(x, x, 14, 23, z + 18, z + 18, T.STEEL); }
       box(x - 1, x + 2, 25, 26, z - 1, z + 2, T.WHITE);              // førerhuset
+      PROPS.push({ k: 'crane', x, z, dir });                       // [NY] kan velte (server REF_BIG)
     }
     towerCrane(34, -60, 'x'); towerCrane(-36, 60, 'z'); towerCrane(140, -292, 'x'); towerCrane(-141, 291, 'x');
     for (const x of [228, 244]) { box(x, x, 0, 12, -264, -264, T.STEEL); box(x, x, 0, 12, -204, -204, T.STEEL); box(x, x, 13, 13, -264, -204, T.STEEL); }   // portalkran over sporene

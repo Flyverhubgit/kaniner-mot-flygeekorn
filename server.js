@@ -200,11 +200,103 @@ function craterReset() {
   DM.craterReset(desertTerr);
   io.emit('craters', []);
 }
+// ---------- [NY] STORE SMELL PÅ RAFFINERIET 🛢️💥🏗️ (REF_BIG) ----------
+// Oljetanker, vanntårn-tanker, liggende tanker, gasskuler og oljepumper tåler et visst antall smell (big · 110 per smell innen rekkevidde).
+// Når de er tomme: STOR eksplosjon (to smell, skade rundt), tanken er borte og brenner (klienten tegner stubb + brann).
+// Kjedereaksjon: smellet kan sprenge tanker ved siden av. Byggekranene velter når et stort smell (big ≥ 2.2) treffer foten av masten
+// (eller den har tatt nok smell): klossene faller som én klump som tipper bort fra smellet og knuser alle den lander på.
+// Tilbakestilles ved ny runde. Nye spillere får lista ('refBlown'). ANGRE: REF_BIG = false
+const REF_BIG = true;
+let refHp = {}, refBlown = [];
+function refHpMax(P) { return P.k === 'pump' ? 110 : P.k === 'crane' ? 500 : P.k === 'sphere' ? 520 : P.k === 'hcyl' ? 330 : P.r >= 6 ? 700 : 360; }
+function refBigReset() { refHp = {}; if (refBlown.length) { refBlown = []; io.emit('refBlown', []); } }
+function refHurtWorld(t, dmg, who, fx, fz) {
+  if (!t.alive || Date.now() < (t.protectedUntil || 0)) return;
+  if (t.hp - dmg <= 0) return killByWorld(t, who, 'boom');
+  t.hp -= dmg; io.to(t.id).emit('damaged', { hp: Math.max(0, t.hp), fromX: fx, fromZ: fz });
+}
+function refBigFromBoom(d) {
+  if (!REF_BIG || mapName !== 'desert' || DM.LAYOUT !== 'refinery' || !d || !d.p || d.holy) return;
+  const x = +d.p[0], y = +d.p[1] || 0, z = +d.p[2], b = Math.max(1, Math.min(6, +d.big || 1));
+  if (!isFinite(x) || !isFinite(z)) return;
+  DM.PROPS.forEach((P, i) => {
+    if (refBlown.some(r => r.i === i) || P.burn) return;
+    let near;
+    if (P.k === 'tank' || P.k === 'sphere') near = Math.hypot(x - P.x, z - P.z) - P.r < 3 + b && y < (P.y0 || 0) + (P.h || P.r * 2 + 3) + 3;
+    else if (P.k === 'hcyl') near = Math.hypot(x - P.x, z - P.z) < P.len / 2 + P.r + 2 + b;
+    else if (P.k === 'pump') near = Math.hypot(x - P.x, z - P.z) < 3 + b;
+    else if (P.k === 'crane') near = Math.hypot(x - P.x - 1, z - P.z - 1) < 3 + b * 1.2 && y < 8;
+    else return;
+    if (!near) return;
+    if (P.k === 'crane' && b < 2.2 && (refHp[i] === undefined)) { refHp[i] = refHpMax(P); }
+    const hp = (refHp[i] === undefined ? refHpMax(P) : refHp[i]) - b * 110;
+    refHp[i] = hp;
+    if (hp <= 0 || (P.k === 'crane' && b >= 2.2)) refBlow(i, x, z);
+  });
+}
+function refBlow(i, bx, bz) {
+  const P = DM.PROPS[i], V = vox(); if (!V || refBlown.some(r => r.i === i)) return;
+  const L = V.LIB, G = V.grid, T = L.T;
+  if (P.k === 'crane') {                                           // kranen velter
+    let dx = P.x + 1 - bx, dz = P.z + 1 - bz; const l = Math.hypot(dx, dz);
+    if (l < 0.5) { const a = Math.random() * 6.28; dx = Math.cos(a); dz = Math.sin(a); } else { dx /= l; dz /= l; }
+    const cells = [];
+    for (let iy = 0; iy <= 27; iy++) for (let ix = P.x - 12; ix <= P.x + 32; ix++) for (let iz = P.z - 12; iz <= P.z + 32; iz++) {
+      if (ix < L.X0 || iz < L.Z0 || ix >= L.X0 + L.NX || iz >= L.Z0 + L.NZ) continue;
+      const k = L.idx(ix, iy, iz), t = G[k];
+      if (!t || (t !== T.STEEL && t !== T.GRATE && t !== T.CONC && t !== T.WHITE)) continue;
+      const onMast = ix >= P.x - 1 && ix <= P.x + 2 && iz >= P.z - 1 && iz <= P.z + 2;
+      const onArm = iy >= 14 && (P.dir === 'x' ? (iz >= P.z - 1 && iz <= P.z + 2) : (ix >= P.x - 1 && ix <= P.x + 2));
+      if (onMast || onArm) cells.push(k);
+    }
+    if (!cells.length) return;
+    cells.forEach(k => { G[k] = 0; }); V.gone.push(...cells.filter(k => V.pristine[k]));
+    refBlown.push({ i, dx: +dx.toFixed(3), dz: +dz.toFixed(3) });
+    io.emit('blocksFall', { cells, topple: [+dx.toFixed(3), +dz.toFixed(3)], crane: i });
+    navDirty = true; if (typeof navMark === 'function') navMark(P.x - 34, P.z - 34, P.x + 36, P.z + 36);
+    setTimeout(() => {                                             // landet: alle under armen/masten knuses
+      const x0 = P.x + 1, z0 = P.z + 1;
+      Object.values(players).forEach(t => {
+        if (!t.alive) return;
+        const px = t.x - x0, pz = t.z - z0, along = px * dx + pz * dz, side = Math.abs(px * dz - pz * dx);
+        if (along > -2 && along < 30 && side < 3 && (t.y || 0) < 6) killByWorld(t, 'Kranen 🏗️', 'crash');
+      });
+      io.emit('boom', { id: 'crane' + i, p: [x0 + dx * 14, 1, z0 + dz * 14], big: 2.4 });
+    }, 1700);
+    return;
+  }
+  // tank / kule / pumpe: klossene inni (skjulte tankvegger) blir borte
+  const cells = [];
+  if (P.k !== 'pump') {
+    const y0 = P.k === 'sphere' ? P.y - P.r : (P.y0 || 0), y1 = P.k === 'sphere' ? P.y + P.r : P.k === 'hcyl' ? P.y + P.r : y0 + P.h;
+    const R = P.k === 'hcyl' ? P.len / 2 + P.r : P.r;
+    for (let iy = Math.max(0, Math.floor(y0 - 1)); iy <= Math.min(L.NY - 1, Math.ceil(y1 + 1)); iy++)
+      for (let ix = Math.floor(P.x - R - 1); ix <= Math.ceil(P.x + R + 1); ix++) for (let iz = Math.floor(P.z - R - 1); iz <= Math.ceil(P.z + R + 1); iz++) {
+        if (ix < L.X0 || iz < L.Z0 || ix >= L.X0 + L.NX || iz >= L.Z0 + L.NZ) continue;
+        const k = L.idx(ix, iy, iz); if (G[k] === T.TANKW) cells.push(k);
+      }
+    cells.forEach(k => { G[k] = 0; }); V.gone.push(...cells.filter(k => V.pristine[k]));
+    if (cells.length) io.emit('blocksQuiet', { cells });          // (skjulte tankvegger: ingen klosse-biter, klienten tegner smellet)
+  }
+  refBlown.push({ i });
+  io.emit('refBlast', { i });
+  const big = P.k === 'pump' ? 1.6 : P.k === 'hcyl' ? 4 : 6, cy = P.k === 'sphere' ? P.y : P.k === 'hcyl' ? P.y : (P.y0 || 0) + (P.h || 2) * 0.5;
+  const R = P.k === 'pump' ? 6 : P.k === 'hcyl' ? 14 : Math.min(30, P.r * 2.2 + 10);
+  Object.values(players).forEach(t => {                            // skade rundt (gjennom vegger: det er en oljetank!)
+    if (!t.alive) return;
+    const dd = Math.hypot(t.x - P.x, t.z - P.z, ((t.y || 0) - cy) * 0.5);
+    if (dd < R) refHurtWorld(t, Math.round((P.k === 'pump' ? 90 : 320) * (1 - dd / R)), P.k === 'pump' ? 'Oljepumpa 💥' : P.k === 'sphere' ? 'Gasskula 💥' : 'Oljetanken 🛢️💥', P.x, P.z);
+  });
+  io.emit('boom', { id: 'ref' + i, p: [P.x, cy, P.z], big });       // (kan sprenge tanker ved siden av: kjedereaksjon)
+  if (P.k !== 'pump') setTimeout(() => { if (mapName === 'desert') io.emit('boom', { id: 'ref2' + i, p: [P.x, cy + (P.h || P.r) * 0.7 + 4, P.z], big: Math.min(6, big) }); }, 380);
+  navDirty = true; if (typeof navMark === 'function') navMark(P.x - R, P.z - R, P.x + R, P.z + R);
+}
 if (CRATERS) {                                                     // alle 'boom' går gjennom her
   const ioEmit0 = io.emit.bind(io);
   io.emit = function (ev, d, ...rest) {
     const out = ioEmit0(ev, d, ...rest);
     if (ev === 'boom') try { craterFromBoom(d); } catch (e) { console.warn('krater', e); }
+    if (ev === 'boom') try { refBigFromBoom(d); } catch (e) { console.warn('storesmell', e); }   // [NY] oljetanker, gasskuler, pumper, kraner
     return out;
   };
 }
@@ -217,6 +309,7 @@ function resetVox(name) {
   if (name === 'jungle' && typeof jgTreeDmg !== 'undefined') jgTreeDmg.clear();   // [NY] ny runde: friske trær
   V.built = [];                                     // [NY] byggeklosser forsvinner ved ny runde
   if (name === 'desert') craterReset();             // [NY] kraterne fylles igjen
+  if (name === 'desert') refBigReset();             // [NY] tanker og kraner hele igjen
 }
 resetVox('castle'); resetVox('farm'); resetVox('sea'); resetVox('medieval'); resetVox('west'); resetVox('dragon'); resetVox('desert'); resetVox('pirate'); resetVox('jungle');
 // [NY] "Horde"-baner: alle spillerne sammen mot monstre (kyllingfarmen og dyphavsbasen)
@@ -1364,6 +1457,7 @@ io.on('connection', socket => {
       lastResult                                       // [NY] forrige runde (skjermen i loungen)
     });
     socket.emit('weather', { m: weatherNow });       // [NY] vær og tid på døgnet
+    if (REF_BIG && mapName === 'desert' && refBlown.length) socket.emit('refBlown', refBlown);   // [NY] sprengte tanker / veltede kraner
     if (CRATERS && mapName === 'desert' && craterList.length) socket.emit('craters', craterList);   // [NY] hullene som allerede er sprengt
     socket.emit('holy', holyState());                 // [NY] hvor er ferskenen?
     socket.emit('fleet', fleetState());               // [NY] moderskipene
