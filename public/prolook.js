@@ -109,8 +109,8 @@ function psFrame() {
   if (!show) { if (psEl.style.display !== 'none') psEl.style.display = 'none'; return; }
   psEl.style.display = 'block';
   const now = performance.now(); if (now - psAt < 250) return; psAt = now;   // tegnes 4 ganger i sekundet
-  const ref = currentMap === 'desert' && typeof DESERT !== 'undefined' && DESERT.LAYOUT === 'refinery';
-  const mapName = ref ? '🏭 Oljeraffineriet' : (PS_MAP[currentMap] || currentMap);
+  const lay = currentMap === 'desert' && typeof DESERT !== 'undefined' ? DESERT.LAYOUT : '';
+  const mapName = lay === 'refinery' ? '🏭 Oljeraffineriet' : lay === 'city' ? '🏙️ Støvbyen' : (PS_MAP[currentMap] || currentMap);
   const cq = typeof cqState !== 'undefined' && cqState && cqState.t ? cqState : null;
   const tl = Math.max(0, Math.round(timeLeft || 0)), clock = Math.floor(tl / 60) + ':' + String(tl % 60).padStart(2, '0');
   let html = '<div class="ps-wrap"><div class="ps-top"><b>' + mapName + '</b><span>⏱ ' + clock + '</span></div><div class="ps-cols">';

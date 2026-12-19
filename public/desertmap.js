@@ -12,14 +12,15 @@
   // Bunnen ligger på 0, vannet på 0.7 m, voller på begge sider, høyt siv og busker på vestsiden. Bruer der veiene krysser.
   let riverGuard = false;
   const RIVER = { on: false, x0: -255, W: 16, WATER: 0.7, REED: 26, BRIDGE_H: 1.2 };
-  function riverX(z) { return RIVER.x0 + 18 * Math.sin(z / 70) + 10 * Math.sin(z / 23); }
+  function riverX(z) { return LAYOUT === 'city' ? RIVER.x0 + 12 * Math.cos((z + 0.5) / 80) + 5 * Math.cos((z + 0.5) / 27) : RIVER.x0 + 18 * Math.sin(z / 70) + 10 * Math.sin(z / 23); }   // [NY] byen: speilet nord/sør
   function riverS(x, z) { return x - riverX(z); }                 // minus = vestsiden (sivet)
   function inRiver(x, z) { return RIVER.on && Math.abs(riverS(x, z)) < RIVER.W / 2; }
   function inReeds(x, z) { if (!RIVER.on) return false; const s = riverS(x, z); return s < -RIVER.W / 2 + 1 && s > -RIVER.W / 2 - RIVER.REED; }                             // [NY] BDZ: basene flyttes så langt ut (nord/sør) på store kart
 
   const T = { CLAY: 1, CLAY2: 2, ROOF: 3, STEP: 4, BAG: 5, HESCO: 6, ROCK: 7, DUNE: 8, TRUNK: 9, LEAF: 10,
     TENT_R: 11, TENT_G: 12, METAL: 13, BOX_B: 14, BOX_O: 15, WOOD: 16, CLOTH: 17, RUIN: 18, RED: 19, GREEN: 20,
-    CONC: 21, STEEL: 22, TANKW: 23, PIPE: 24, GRATE: 25, HULL: 26, BARREL: 27, DECK: 28, WHITE: 29, WRECK: 30 };   // [NY] raffineriet
+    CONC: 21, STEEL: 22, TANKW: 23, PIPE: 24, GRATE: 25, HULL: 26, BARREL: 27, DECK: 28, WHITE: 29, WRECK: 30,   // [NY] raffineriet
+    PLASTER: 31, PLASTER2: 32, BLUE: 33, DOME: 34, CONC2: 35, BRICK: 36 };   // [NY] Støvbyen
   // hp 0 = kan ikke ødelegges. step = kan gå rett opp på den.
   const INFO = {
     1: { color: 0xd9b38c, hp: 4 },               // leirvegg
@@ -51,7 +52,13 @@
     27: { color: 0xc03a28, hp: 1 },              // [NY] oljefat
     28: { color: 0x5c6066, hp: 0 },              // [NY] skipsdekk
     29: { color: 0xe8e6e0, hp: 6 },              // [NY] hvit bygning (kontroll, lager)
-    30: { color: 0x2e2a27, hp: 8 }               // [NY] utbrent bilvrak (raffineriet)
+    30: { color: 0x2e2a27, hp: 8 },              // [NY] utbrent bilvrak (raffineriet)
+    31: { color: 0xe4d8be, hp: 4 },              // [NY] Støvbyen: lys puss
+    32: { color: 0xcdbd9c, hp: 4 },              // [NY] puss (mørkere)
+    33: { color: 0x5f8fa6, hp: 2 },              // [NY] blå maling / markise
+    34: { color: 0x3f8f96, hp: 5 },              // [NY] kuppel (tårnene)
+    35: { color: 0xa6a299, hp: 9 },              // [NY] rå betong (høyhuset under bygging)
+    36: { color: 0xa8714c, hp: 5 }               // [NY] murstein
   };
   function idx(x, y, z) { return (y * NZ + (z - Z0)) * NX + (x - X0); }
 
@@ -315,6 +322,16 @@
       riverGuard = false;
       return g;
     }
+    if (LAYOUT === 'city') {                                       // [NY] Støvbyen: samme baser (flyttet ut), byen i midten
+      CQ.length = 0; PROPS.length = 0;
+      DZ = BDZ; MIR = false; flag = T.RED; tent = T.TENT_R; halfBase();
+      MIR = true; flag = T.GREEN; tent = T.TENT_G; halfBase();
+      DZ = 0; MIR = false;
+      const CG = typeof CityGen !== 'undefined' ? CityGen : require('./citygen.js');
+      CG({ set, get, box, rnd, ri, setSeed: v => { seed = v; }, riverGuard: v => { riverGuard = !!v && RIVER.on; } }, { T, CQ, PROPS, hills: hillList, NX, NY, NZ, X0, Z0, BOUND, BDZ, SEA_X, RIVER, riverS });
+      riverGuard = false;
+      return g;
+    }
     MIR = false; flag = T.RED; tent = T.TENT_R; half();
     MIR = true; flag = T.GREEN; tent = T.TENT_G; half();
     MIR = false;
@@ -373,7 +390,7 @@
       }
       for (const o of OASES) if (Math.hypot(x - o.x, z - o.z) < o.r + 4) dk = 0;
       if (x > SEA_X - 16) dk = 0;
-      if (LAYOUT === 'refinery' && dk > 0) for (const r of roadSegs) { const ax = r.x1 - r.x0, az = r.z1 - r.z0, L2 = ax * ax + az * az || 1, t = Math.max(0, Math.min(1, ((x - r.x0) * ax + (z - r.z0) * az) / L2)); dk = Math.min(dk, ss(r.w / 2 + 0.5, r.w / 2 + 3, Math.hypot(x - r.x0 - ax * t, z - r.z0 - az * t))); }
+      if (LAYOUT !== 'desert' && dk > 0) for (const r of roadSegs) { const ax = r.x1 - r.x0, az = r.z1 - r.z0, L2 = ax * ax + az * az || 1, t = Math.max(0, Math.min(1, ((x - r.x0) * ax + (z - r.z0) * az) / L2)); dk = Math.min(dk, ss(r.w / 2 + 0.5, r.w / 2 + 3, Math.hypot(x - r.x0 - ax * t, z - r.z0 - az * t))); }
       if (RIVER.on && Math.abs(riverS(x, z)) < RIVER.W / 2 + 4) dk = 0;
       for (const b of bridgeList) if (Math.hypot(x - b.x, z - b.z) < 40 && Math.abs((x - b.x) * b.nx + (z - b.z) * b.nz) < b.w / 2 + 3) dk = 0;
       DK[i * TN + j] = dk;
@@ -386,7 +403,7 @@
       let keep = ss(4, 24, dist[i * TN + j]);                                         // flat ved klosser
       for (const [cx, cz, ax, az] of flatZones) { const q = Math.max(Math.abs(x - cx) / ax, Math.abs(z - cz) / az); keep = Math.min(keep, ss(1, 1.35, q)); }
       keep = Math.min(keep, ss(0, 10, BOUND - Math.max(Math.abs(x), Math.abs(z))) + 0);
-      if (LAYOUT === 'refinery') {                                 // [NY] raffineriet: flate veier, slak kyst ned mot havet
+      if (LAYOUT !== 'desert') {                                   // [NY] raffineriet + byen: flate veier, slak kyst ned mot havet
         keep = Math.min(keep, 1 - ss(SEA_X - 45, SEA_X - 12, x));
         for (const r of roadSegs) { const ax = r.x1 - r.x0, az = r.z1 - r.z0, L2 = ax * ax + az * az || 1, t = Math.max(0, Math.min(1, ((x - r.x0) * ax + (z - r.z0) * az) / L2)), d = Math.hypot(x - r.x0 - ax * t, z - r.z0 - az * t); keep = Math.min(keep, ss(r.w / 2 + 1, r.w / 2 + 14, d)); roadK = Math.min(roadK, ss(r.w / 2 + 1, r.w / 2 + 10, d)); }
       }
@@ -440,8 +457,9 @@
   // [NY] BYTT UTSEENDE: 'desert' (480 x 480, landsbyen) eller 'refinery' (1000 x 1000, oljeraffineriet med erobring)
   const BASE0 = { SP: Object.assign({}, SPAWNS.bunny), RW: Object.assign({}, RUNWAY), HP: Object.assign({}, HELIPAD), RD: Object.assign({}, RADIO), OA: OASES.map(o => Object.assign({}, o)) };
   function setLayout(name) {
-    LAYOUT = name === 'refinery' ? 'refinery' : 'desert';
-    if (LAYOUT === 'refinery') { NX = NZ = 1000; X0 = Z0 = -500; NY = 28; BOUND = 494; BDZ = 226; SEA_X = 410; }
+    LAYOUT = name === 'refinery' || name === 'city' ? name : 'desert';
+    if (LAYOUT === 'refinery') { NX = NZ = 1000; X0 = Z0 = -500; NY = 28; BOUND = 494; BDZ = 226; SEA_X = 410; RIVER.x0 = -255; RIVER.W = 16; }
+    else if (LAYOUT === 'city') { NX = NZ = 600; X0 = Z0 = -300; NY = 28; BOUND = 294; BDZ = 60; SEA_X = 1e9; RIVER.x0 = -236; RIVER.W = 20; }   // [NY] Støvbyen
     else { NX = NZ = 480; X0 = Z0 = -240; NY = 16; BOUND = 236; BDZ = 0; SEA_X = 1e9; }
     Object.assign(SPAWNS.bunny, BASE0.SP, { z0: BASE0.SP.z0 + BDZ, z1: BASE0.SP.z1 + BDZ });
     Object.assign(RUNWAY, BASE0.RW, { z0: BASE0.RW.z0 + BDZ, z1: BASE0.RW.z1 + BDZ });
@@ -449,8 +467,9 @@
     OASES.length = 0; if (LAYOUT === 'desert') BASE0.OA.forEach(o => OASES.push(Object.assign({}, o)));
     if (LAYOUT === 'desert') { CQ.length = 0; PROPS.length = 0; }
     Object.assign(api, { NX, NY, NZ, X0, Z0, BOUND, LAYOUT, BDZ, SEA_X });
-    RIVER.on = LAYOUT === 'refinery';
-    if (LAYOUT === 'refinery') { api.CHUNK = 50; api.SPARSE = true; api.HIDE_T = [T.TANKW, T.PIPE]; } else { delete api.CHUNK; delete api.SPARSE; api.HIDE_T = []; }
+    RIVER.on = LAYOUT !== 'desert';
+    api.CONQ = LAYOUT !== 'desert';                                   // [NY] erobring (raffineriet og byen)
+    if (LAYOUT !== 'desert') { api.CHUNK = 50; api.SPARSE = true; api.HIDE_T = [T.TANKW, T.PIPE]; } else { delete api.CHUNK; delete api.SPARSE; api.HIDE_T = []; }
     terrCache = null; terrFor = null;
   }
   api.setLayout = setLayout;

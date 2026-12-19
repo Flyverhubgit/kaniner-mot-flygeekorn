@@ -34,7 +34,7 @@ function refineryPropsBuild() {
   refPumps = []; refFlames = []; refFires = [];   // [FIKS] brannene fra forrige gang ble aldri fjernet fra lista
   if (refPropGroup && refPropGroup.parent) refPropGroup.parent.remove(refPropGroup);   // (desertScene tømmes av desert.js)
   refPropGroup = null;
-  if (!REFINERY_PROPS || DesertMap.LAYOUT !== 'refinery') return;
+  if (!REFINERY_PROPS || DesertMap.LAYOUT === 'desert') return;   // [NY] også byen (veier, bruer)
   const G = refPropGroup = new THREE.Group();
   desertScene.add(G);
   const mat = (color, o) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.6, metalness: 0.25 }, o || {}));

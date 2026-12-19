@@ -25,7 +25,7 @@ const desertTex = (w, h, draw) => { const c = document.createElement('canvas'); 
 const DESERT_FAR_RING = true;                                    // [NY] KRATERE: false = sanden utenfor ligger under hele kartet som før
 // ---------- Sand, oaser, kanter og fjell i horisonten ----------
 function desertScenery() {
-  const desertGroup = desertScene, REF = DESERT.LAYOUT === 'refinery';   // [NY] alt under her havner i desertScene
+  const desertGroup = desertScene, REF = DESERT.LAYOUT !== 'desert';   // [NY] alt under her havner i desertScene (REF = de store kartene: raffineriet og byen)
   const sand = desertTex(64, 64, x => {
     x.fillStyle = '#e2c48e'; x.fillRect(0, 0, 64, 64);
     for (let i = 0; i < 320; i++) { x.fillStyle = ['#d6b47c', '#ecd2a0', '#d0ac72', '#e8cc96'][i % 4]; x.fillRect(Math.random() * 64, Math.random() * 64, 2, 2); }
@@ -57,7 +57,7 @@ function desertScenery() {
   [[0, B + 0.5, 2 * B + 2, 1], [0, -B - 0.5, 2 * B + 2, 1], [B + 0.5, 0, 1, 2 * B + 2], [-B - 0.5, 0, 1, 2 * B + 2]].forEach(([x, z, w, d]) =>
     desertColliders.push({ minX: x - w / 2, maxX: x + w / 2, minY: 0, maxY: 60, minZ: z - d / 2, maxZ: z + d / 2 }));
   // [NY] Raffineriet: havet i øst (x > SEA_X), langt ut i horisonten
-  if (REF) {
+  if (REF && DESERT.SEA_X < 1e8) {
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(1400, 2400), new THREE.MeshStandardMaterial({ color: 0x2a7aa8, roughness: 0.25, metalness: 0.15, emissive: 0x06223a, polygonOffset: true, polygonOffsetFactor: -2 }));
     sea.rotation.x = -Math.PI / 2; sea.position.set(DESERT.SEA_X + 700, 0.05, 0); sea.raycast = () => {}; sea.name = 'refinerySea'; desertGroup.add(sea);
   }

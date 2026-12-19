@@ -99,7 +99,7 @@ function cqBuild() {
 // ---------- hver ramme ----------
 (function cqLoop() {
   requestAnimationFrame(cqLoop);
-  const on = CONQUEST_C && cqState && typeof desertOn === 'function' && desertOn() && DesertMap.LAYOUT === 'refinery';
+  const on = CONQUEST_C && cqState && typeof desertOn === 'function' && desertOn() && DesertMap.LAYOUT !== 'desert';   // [NY] også byen
   cqHud.style.display = on ? 'flex' : 'none'; cqMarks.style.display = on ? 'block' : 'none';
   if (!on) { cqBar.style.display = 'none'; cqPick.style.display = 'none'; cqToastEl.style.display = 'none'; if (cqGroup) cqGroup.visible = false; return; }
   if (!cqGroup || !cqGroup.parent) cqBuild();

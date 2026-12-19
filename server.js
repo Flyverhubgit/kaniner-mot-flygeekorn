@@ -216,7 +216,7 @@ function refHurtWorld(t, dmg, who, fx, fz) {
   t.hp -= dmg; io.to(t.id).emit('damaged', { hp: Math.max(0, t.hp), fromX: fx, fromZ: fz });
 }
 function refBigFromBoom(d) {
-  if (!REF_BIG || mapName !== 'desert' || DM.LAYOUT !== 'refinery' || !d || !d.p || d.holy) return;
+  if (!REF_BIG || mapName !== 'desert' || DM.LAYOUT === 'desert' || !d || !d.p || d.holy) return;   // [NY] også byen (kranene)
   const x = +d.p[0], y = +d.p[1] || 0, z = +d.p[2], b = Math.max(1, Math.min(6, +d.big || 1));
   if (!isFinite(x) || !isFinite(z)) return;
   DM.PROPS.forEach((P, i) => {
@@ -241,7 +241,7 @@ function refBlow(i, bx, bz) {
     let dx = P.x + 1 - bx, dz = P.z + 1 - bz; const l = Math.hypot(dx, dz);
     if (l < 0.5) { const a = Math.random() * 6.28; dx = Math.cos(a); dz = Math.sin(a); } else { dx /= l; dz /= l; }
     const cells = [];
-    for (let iy = 0; iy <= 27; iy++) for (let ix = P.x - 12; ix <= P.x + 32; ix++) for (let iz = P.z - 12; iz <= P.z + 32; iz++) {
+    for (let iy = 0; iy <= 27; iy++) for (let ix = P.x - 32; ix <= P.x + 32; ix++) for (let iz = P.z - 32; iz <= P.z + 32; iz++) {   // (armen kan peke begge veier: byens kraner er speilet)
       if (ix < L.X0 || iz < L.Z0 || ix >= L.X0 + L.NX || iz >= L.Z0 + L.NZ) continue;
       const k = L.idx(ix, iy, iz), t = G[k];
       if (!t || (t !== T.STEEL && t !== T.GRATE && t !== T.CONC && t !== T.WHITE)) continue;
@@ -2395,6 +2395,7 @@ function startMap(name) {
   weatherForce = null;
   let layout = 'desert';                                // [NY] Oljeraffineriet = ørkenen med et annet utseende (1000 x 1000)
   if (name === 'refinery') { name = 'desert'; layout = 'refinery'; weatherForce = 'day'; }
+  else if (name === 'city') { name = 'desert'; layout = 'city'; weatherForce = 'day'; }   // [NY] Støvbyen
   else if (DESERT_DAY_NIGHT && name === 'desertnight') { name = 'desert'; weatherForce = 'night'; }
   else if (DESERT_DAY_NIGHT && name === 'desert') weatherForce = 'day';
   if (name === 'desert') setDesertLayout(layout);
@@ -3177,6 +3178,7 @@ const PIRATE_TEAM = 5;                       // [NY] Piratbukta: robotene fyller
 const JUNGLE_TEAM = 20;                       // [NY] Jungelkrigen: 20 mot 20 = 40 totalt (var 15 mot 15)
 const DESERT_TEAM = 16;                      // [NY] Ørkenkrigen: robotene fyller hvert lag opp til 16 (16 mot 16)
 const REFINERY_TEAM = 8;                     // [NY] Oljeraffineriet: 8 per lag (16 til sammen) – lettere for serveren
+const CITY_TEAM = 12;                         // [NY] Støvbyen: 12 per lag (24 til sammen)
 const DESERT_BOT_W = ['c7', 'c7', 'c7', 'minimi', 'mg42', 'sniper50'];   // robotenes våpen (tilfeldig)
 const DESERT_BOT_MS = { c7: 330, minimi: 230, mg42: 170, sniper50: 1700 };   // tid mellom robot-skudd
 // [NY] Barnerommet og tempelet er bygd av vanlige bokser (ikke klosser). Boksene er hentet fra nettleseren
@@ -3348,7 +3350,7 @@ function balanceBots() {
   if (!botOn() || humans.length === 0) { bots.forEach(b => removeBot(b.id)); return; }
   const h = { bunny: 0, squirrel: 0 };
   humans.forEach(p => h[p.team]++);
-  const want = mapName === 'desert' || mapName === 'jungle' ? { bunny: Math.max(0, (mapName === 'jungle' ? JUNGLE_TEAM : DM.LAYOUT === 'refinery' ? REFINERY_TEAM : DESERT_TEAM) - h.bunny), squirrel: Math.max(0, (mapName === 'jungle' ? JUNGLE_TEAM : DM.LAYOUT === 'refinery' ? REFINERY_TEAM : DESERT_TEAM) - h.squirrel) }   // [NY] 16 mot 16
+  const want = mapName === 'desert' || mapName === 'jungle' ? { bunny: Math.max(0, (mapName === 'jungle' ? JUNGLE_TEAM : DM.LAYOUT === 'refinery' ? REFINERY_TEAM : DM.LAYOUT === 'city' ? CITY_TEAM : DESERT_TEAM) - h.bunny), squirrel: Math.max(0, (mapName === 'jungle' ? JUNGLE_TEAM : DM.LAYOUT === 'refinery' ? REFINERY_TEAM : DM.LAYOUT === 'city' ? CITY_TEAM : DESERT_TEAM) - h.squirrel) }   // [NY] 16 mot 16
     : mapName === 'pirate' ? { bunny: Math.max(0, PIRATE_TEAM - h.bunny), squirrel: Math.max(0, PIRATE_TEAM - h.squirrel) }   // [NY] 5 mot 5
     : { bunny: Math.max(0, h.squirrel - h.bunny), squirrel: Math.max(0, h.bunny - h.squirrel) };
   TEAMS.forEach(team => {
@@ -3629,7 +3631,7 @@ function botGo(b, x, z) {
   if (BOT_GO_LEGS && b.routeRetryAt > now) { b.route = [[x, z]]; b.routeLazy = true; return; }
   navBudget--;
   let p = null;
-  const d = Math.hypot(x - b.x, z - b.z), big = BOT_GO_LEGS && mapName === 'desert' && DM.LAYOUT === 'refinery' && d > 170;
+  const d = Math.hypot(x - b.x, z - b.z), big = BOT_GO_LEGS && mapName === 'desert' && DM.CONQ && d > 170;
   if (big) {
     for (const L of [150, 110, 70]) { p = navPath(b.x, b.z, b.x + (x - b.x) / d * L, b.z + (z - b.z) / d * L, 6000); if (p && p.length) break; }
   } else p = navPath(b.x, b.z, x, z, mapName === 'desert' ? 15000 : 30000);
@@ -3832,9 +3834,10 @@ setInterval(() => {
 
 server.listen(PORT, () => {
   if (DESERT_CACHE_ON) setTimeout(() => {                     // [NY] bygg raffineriet på forhånd (ingen spillere ennå)
-    try { const t = Date.now(), was = DM.LAYOUT, other = was === 'refinery' ? 'desert' : 'refinery';
-      desertNavPrebuild(); desertSwitch(other); terrOf('desert'); desertNavPrebuild();
-      desertSwitch(was); console.log('🏭 Begge ørken-utseendene er klare (' + (Date.now() - t) + ' ms)'); } catch (e) { console.error('forhåndsbygging feilet', e); }
+    try { const t = Date.now(), was = DM.LAYOUT;
+      desertNavPrebuild();
+      for (const other of ['desert', 'refinery', 'city']) if (other !== was) { desertSwitch(other); terrOf('desert'); desertNavPrebuild(); }   // [NY] alle tre (også Støvbyen)
+      desertSwitch(was); console.log('🏭🏙️ Alle ørken-utseendene er klare (' + (Date.now() - t) + ' ms)'); } catch (e) { console.error('forhåndsbygging feilet', e); }
   }, 1500);
   console.log('');
   console.log('  Kaniner mot Flygeekorn kjorer!');
@@ -3882,7 +3885,7 @@ spawnFor = function (team) {
 };
 const startMapSnailOld = startMap;
 startMap = function (name) {
-  const real = name === 'desertnight' || name === 'refinery' ? 'desert' : name;
+  const real = name === 'desertnight' || name === 'refinery' || name === 'city' ? 'desert' : name;
   const changed = [];
   // forrige snegl blir vanlig igjen (og får vite hvor mange drap den fikk)
   Object.values(players).forEach(p => { if (p.team === 'snail') { io.emit('snailOff', { id: p.id, kills: p.kills, deaths: p.deaths }); p.team = p.homeTeam || 'bunny'; changed.push(p); } });
@@ -4841,7 +4844,7 @@ function dvNavPath(kind, ax, az, bx, bz) {
   }
   const keep = N.ok; N.ok = N[key];
   try {
-    const d = Math.hypot(bx - ax, bz - az), big = DM.LAYOUT === 'refinery';
+    const d = Math.hypot(bx - ax, bz - az), big = !!DM.CONQ;
     if (!big || d < 160) return navPath(ax, az, bx, bz, big ? 20000 : 9000);
     for (const L of [150, 120, 180, 90, 60]) {                     // [NY] stort kart: kjør i etapper på ca. 150 m (ellers gir søket opp)
       const p = navPath(ax, az, ax + (bx - ax) / d * L, az + (bz - az) / d * L, 20000);
@@ -5007,10 +5010,10 @@ setInterval(() => {                                                 // kjør og 
 // ===================================================================
 var CONQUEST = true, CQ_TICKETS = +process.env.CQ_TICKETS || 300, CQ_CAP_S = +process.env.CQ_CAP_S || 10, CQ_BLEED = 0.2;   // var: startMap kan kalles før denne linja
 var cq = null;
-function cqOn() { return CONQUEST && !!cq && mapName === 'desert' && DM.LAYOUT === 'refinery'; }
+function cqOn() { return CONQUEST && !!cq && mapName === 'desert' && DM.CONQ; }   // [NY] raffineriet + byen
 function cqReset() {
   cq = null;
-  if (CONQUEST && mapName === 'desert' && DM.LAYOUT === 'refinery') {
+  if (CONQUEST && mapName === 'desert' && DM.CONQ) {
     cq = { pts: DM.CQ.slice().sort((a, b) => a.id < b.id ? -1 : 1).map(c => ({ id: c.id, x: c.x, z: c.z, r: c.r, name: c.name, owner: null, prog: 0, nb: 0, ns: 0 })), tk: { bunny: CQ_TICKETS, squirrel: CQ_TICKETS }, at: Date.now(), over: false };
     score.bunny = score.squirrel = CQ_TICKETS;
   }
@@ -5363,7 +5366,7 @@ setInterval(() => {
       } else b.engGo = null;
       if (b.mines === undefined) b.mines = ENG_MINES;
       const mid = b.team === 'bunny' ? b.z < (DM.BDZ || 0) + 120 : b.z > -(DM.BDZ || 0) - 120;     // ikke helt hjemme ved egen base
-      const spot = DM.LAYOUT === 'refinery' ? botNearRoad(b.x, b.z) : Math.abs(b.z) < 150;
+      const spot = DM.CONQ ? botNearRoad(b.x, b.z) : Math.abs(b.z) < 150;
       if (b.mines > 0 && !b.target && mid && spot && Math.random() < 0.04 && !mines.some(m => Math.hypot(m.x - b.x, m.z - b.z) < 12)) {
         b.mines--;
         const m = { id: b.id + '-mine-' + now, owner: b.id, team: b.team, x: b.x, y: terrH(b.x, b.z), z: b.z };
