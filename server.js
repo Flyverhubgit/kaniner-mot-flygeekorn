@@ -177,7 +177,7 @@ if (DM.HILLS) desertTerr = DM.terrain(VOX.desert.pristine);   // [NY] bakkene (l
 // ---------- [NY] KRATERE 💥🕳️: smell nær bakken graver et hull (ørkenen + raffineriet) ----------
 // Hvert 'boom' nær bakken senker bakken (DM.dent). Lista sendes til nye spillere, og tømmes ved ny runde / bane.
 // Størrelse fra smellets "big": granat ca. 2 m bred skål, stridsvogn ca. 4 m, GMLRS ca. 6 m. ANGRE: CRATERS = false
-const CRATERS = true, CRATER_LIST_MAX = 2000;
+const CRATERS = true, CRATER_LIST_MAX = 2000, CRATER_NADE_SMALL = true;   // NADE_SMALL: granater lager bare små groper (false = like store som før)
 let craterList = [];
 function craterFromBoom(d) {
   if (!CRATERS || mapName !== 'desert' || !desertTerr || !d || !d.p || d.holy || d.space) return;
@@ -185,7 +185,8 @@ function craterFromBoom(d) {
   const b = Math.max(1, Math.min(6, +d.big || 1)), x = +(+d.p[0]).toFixed(1), z = +(+d.p[2]).toFixed(1);
   if (!isFinite(x) || !isFinite(z)) return;
   if ((+d.p[1] || 0) - desertTerr.h(x, z) > 1.5 + b * 0.3) return;   // i lufta: ingen hull
-  const r = +Math.min(6, 1.3 + b * 0.85).toFixed(2), dd = +Math.min(2, 0.3 + b * 0.3).toFixed(2);
+  const nade = b <= 1.2 && CRATER_NADE_SMALL;                    // [NY] håndgranat: bare en liten grop (ca. 30 cm dyp). Bakken har punkter hver 2. m, så gropen blir litt bredere enn i virkeligheten (ellers forsvinner den mellom punktene)
+  const r = nade ? 2 : +Math.min(6, 1.3 + b * 0.85).toFixed(2), dd = nade ? 0.35 : +Math.min(2, 0.3 + b * 0.3).toFixed(2);
   if (!DM.dent(desertTerr, x, z, r, dd)) return;
   const c = { x, z, r, d: dd };
   craterList.push(c);
