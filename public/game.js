@@ -420,7 +420,7 @@ if (!isTouch) {
     const locked = document.pointerLockElement === renderer.domElement;
     if (!locked) releaseAll();             // [FIKS] se over
     if (!joined) return;                   // [NY] menyen styrer visningen før du er med
-    overlay.style.display = locked || (typeof shopPanelOpen !== 'undefined' && shopPanelOpen) || (typeof questOpen !== 'undefined' && questOpen) ? 'none' : 'flex';   // [NY] ikke over butikken eller treneren
+    overlay.style.display = locked || (typeof shopPanelOpen !== 'undefined' && shopPanelOpen) || (typeof questOpen !== 'undefined' && questOpen) || (typeof deployWaiting !== 'undefined' && deployWaiting && !alive) ? 'none' : 'flex';   // [NY] ikke over butikken, treneren eller START-skjermen
   });
 } else {
   overlay.innerHTML = '<div><b>Trykk for å starte</b><br>Venstre tommel = gå<br>Høyre tommel = se deg rundt<br>Knappene nede til høyre = skyt, lad om, granat, hopp, slide og dukk<br>Skyt: dobbelttrykk og hold på høyre side (dra for å sikte),<br>eller hold SKYT-knappen<br>BYTT = snikskytter &nbsp; SIKTE = kikkert<br>&#129991; Tips: toppen av pyramiden = SKUMFEST!</div>';
@@ -2082,7 +2082,7 @@ function updateHud(dt) {
     centerEl.style.display = 'block';
     const farmTxt = (typeof farmDeathText === 'function' ? farmDeathText() : null) || (typeof dragonDeathText === 'function' ? dragonDeathText() : null);   // [NY] kyllingfarmen: vent til bølgen er over
     const funny = typeof funnyDeath === 'function' ? funnyDeath() : null;   // [NY] morsomme dødsmeldinger
-    centerEl.innerHTML = (funny || 'Du ble tatt av ' + esc(killerName)) + '<br><span style="font-size:20px">' + (farmTxt || 'Tilbake om ' + Math.ceil(deathTimer) + '...') + '</span>';
+    centerEl.innerHTML = (funny || 'Du ble tatt av ' + esc(killerName)) + '<br><span style="font-size:20px">' + (farmTxt || (typeof deployWaiting !== 'undefined' && deployWaiting ? 'Velg klasse og trykk START ⬇️' : 'Tilbake om ' + Math.ceil(deathTimer) + '...')) + '</span>';
   } else if (bannerTime > 0) {
     centerEl.style.display = 'block';           // [NY] skumfest-melding
     centerEl.innerHTML = bannerMsg;

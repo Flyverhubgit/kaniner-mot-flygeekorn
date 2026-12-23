@@ -5245,7 +5245,7 @@ function medicRevive(m, t) {                          // [NY] felles for mennesk
 }
 // [NY] DEPLOY_SCREEN (ørkenkartene): mennesker kommer ikke tilbake av seg selv – du velger klasse/startsted og trykker
 // START (Space). Etter 45 sek starter du uansett. ANGRE: DEPLOY_SCREEN = false (3 sek som før)
-var DEPLOY_SCREEN = true, DEPLOY_MIN_MS = 2500, DEPLOY_MAX_MS = 45000;
+var DEPLOY_SCREEN = true, DEPLOY_MIN_MS = 2500, DEPLOY_MAX_MS = 20000;   // [NY] starter selv etter 20 s (var 45)
 io.on('connection', socket => {
   socket.on('deploy', () => {
     const p = players[socket.id], now = Date.now();

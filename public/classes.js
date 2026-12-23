@@ -622,9 +622,18 @@ socket.on('healXp', d => {
 // ===================================================================
 let deployWaiting = false, deployReadyAt = 0, deployAutoAt = 0;
 socket.on('deployWait', d => { deployWaiting = true; deployReadyAt = performance.now() + ((d && d.min) || 2500); deployAutoAt = performance.now() + ((d && d.max) || 45000); });
-socket.on('respawn', () => { deployWaiting = false; });
+socket.on('respawn', () => { deployWaiting = false; deploySentAt = 0; if (!isTouch && joined && !document.pointerLockElement && typeof overlay !== 'undefined') setTimeout(() => { if (!document.pointerLockElement) overlay.style.display = 'flex'; }, 300); });   // (fikk ikke låst musa: vis «klikk for å spille»)
 socket.on('map', () => { deployWaiting = false; });
-function deployNow() { if (deployWaiting && performance.now() >= deployReadyAt) socket.emit('deploy'); }
+function deployNow() {
+  if (!deployWaiting || performance.now() < deployReadyAt) return;
+  socket.emit('deploy'); deploySentAt = performance.now();
+  if (DEPLOY_MOUSE && !isTouch && !document.pointerLockElement && typeof lockMouse === 'function') { try { lockMouse(); } catch (e) {} }   // [NY] tilbake i spillet: lås musa igjen
+}
+// [NY] DEPLOY_MOUSE: når du er død på ørkenkartene slippes musa, så du kan klikke klasse og START (PC).
+// DEPLOY_RETRY: sendte du START og ingenting skjedde på 3 s, sendes det på nytt (og server-tiden er kortere, 20 s).
+const DEPLOY_MOUSE = true, DEPLOY_RETRY = true;
+let deploySentAt = 0;
+socket.on('deployWait', () => { if (DEPLOY_MOUSE && !isTouch && document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) {} } });
 const deployBtn = document.createElement('div');
 deployBtn.style.cssText = 'position:fixed;bottom:9%;left:50%;transform:translateX(-50%);display:none;padding:10px 34px;border-radius:14px;background:linear-gradient(#ffd54a,#e8a91c);color:#222;font:700 20px Fredoka,sans-serif;z-index:46;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.4);text-align:center;pointer-events:auto';
 document.body.appendChild(deployBtn);
@@ -635,8 +644,11 @@ deployBtn.addEventListener('click', deployGo); deployBtn.addEventListener('touch
   const show = deployWaiting && !alive && typeof desertOn === 'function' && desertOn();
   deployBtn.style.display = show ? 'block' : 'none';
   if (!show) return;
+  if (DEPLOY_MOUSE && typeof overlay !== 'undefined' && overlay.style.display !== 'none') overlay.style.display = 'none';   // [NY] hjelpeteksten skal ikke dekke START-skjermen
   const now = performance.now(), wait = Math.ceil((deployReadyAt - now) / 1000), auto = Math.max(0, Math.ceil((deployAutoAt - now) / 1000));
   const C = CLASSES[myClassNext] || CLASSES.soldier;
   const html = wait > 0 ? '▶ START om ' + wait + '…' : '▶ START som ' + C.icon + ' ' + C.name + '<div style="font-size:11px;font-weight:600;opacity:.75">' + (isTouch ? '' : 'Space · ') + 'starter selv om ' + auto + ' s</div>';
   if (deployBtn.dataset.h !== html) { deployBtn.dataset.h = html; deployBtn.innerHTML = html; deployBtn.style.opacity = wait > 0 ? '0.6' : '1'; }
+  if (DEPLOY_RETRY && deploySentAt && now - deploySentAt > 3000) { deploySentAt = 0; socket.emit('deploy'); }   // [NY] prøv igjen
+  if (DEPLOY_RETRY && now > deployAutoAt + 4000 && now - (deployLoop.askAt || 0) > 4000) { deployLoop.askAt = now; socket.emit('deploy'); }
 })();
